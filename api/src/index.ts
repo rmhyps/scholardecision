@@ -13,6 +13,7 @@ import {
   getFullState,
   loginEvaluator,
   logoutEvaluator,
+  resetSystemData,
   runBordaConsensus,
   updateEvaluatorPassword,
   updateEvaluatorProfile,
@@ -144,6 +145,11 @@ app.post('/api/consensus', requireAuth, asyncRoute(async (req, res) => {
 
 app.post('/api/finalize', requireAuth, asyncRoute(async (req, res) => {
   const state = await finalizePeriodDecision(req.auth!.userId, req.auth!.evaluatorId)
+  res.json(state)
+}))
+
+app.post('/api/reset', requireAuth, asyncRoute(async (req, res) => {
+  const state = await resetSystemData(req.auth!.userId, req.auth!.evaluatorId)
   res.json(state)
 }))
 

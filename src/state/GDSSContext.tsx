@@ -78,6 +78,7 @@ interface GDSSContextValue {
   addDraft: (draft: PeriodDraft) => Promise<void>
   runConsensus: () => Promise<void>
   finalize: () => Promise<void>
+  resetSystem: () => Promise<void>
   updateProfile: (updates: ProfileUpdates) => Promise<void>
   updatePassword: (current: string, next: string) => Promise<void>
 }
@@ -261,6 +262,7 @@ export function GDSSProvider({ children }: { children: ReactNode }) {
     addDraft: (draft) => mutate('/api/periods', 'POST', draft),
     runConsensus: () => mutate('/api/consensus', 'POST'),
     finalize: () => mutate('/api/finalize', 'POST'),
+    resetSystem: () => mutate('/api/reset', 'POST'),
     updateProfile: (updates) => mutate('/api/profile', 'PUT', updates),
     updatePassword: (current, next) => mutate('/api/password', 'PUT', { current, next }),
   }), [authReady, evaluatorId, loading, refreshing, loadError, syncError, busy, backendState, dataset, defaultValidation, login, logout, hydrateSession, refreshState, mutate])

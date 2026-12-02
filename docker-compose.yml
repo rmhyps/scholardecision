@@ -53,6 +53,9 @@ services:
       DB_PASSWORD: gdss
       DB_NAME: gdss_beasiswa
       JWT_SECRET: gdss-scholardecision-jwt-2026
+      SEED_SQL_PATH: /app/seed/01_gdss_beasiswa.sql
+    volumes:
+      - ./db/init/01_gdss_beasiswa.sql:/app/seed/01_gdss_beasiswa.sql:ro
     healthcheck:
       test: ["CMD", "node", "-e", "fetch('http://127.0.0.1:3000/api/health').then(r=>process.exit(r.ok?0:1)).catch(()=>process.exit(1))"]
       interval: 10s

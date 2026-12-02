@@ -35,6 +35,7 @@ interface SelectionContextValue {
   changeQuota: (quota: number) => Promise<void>
   runConsensus: () => Promise<void>
   finalize: () => Promise<void>
+  resetSystem: () => Promise<void>
 }
 
 const SelectionContext = createContext<SelectionContextValue | null>(null)
@@ -53,6 +54,7 @@ export function SelectionProvider({ children }: { children: ReactNode }) {
     changeQuota,
     runConsensus,
     finalize,
+    resetSystem,
   } = useGDSS()
 
   const consensus = backendState?.consensus ?? null
@@ -81,6 +83,7 @@ export function SelectionProvider({ children }: { children: ReactNode }) {
       changeQuota,
       runConsensus,
       finalize,
+      resetSystem,
     }}>
       {children}
     </SelectionContext.Provider>

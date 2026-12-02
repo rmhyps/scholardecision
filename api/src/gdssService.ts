@@ -1,4 +1,6 @@
 import { createHash, generateKeyPairSync, sign } from 'node:crypto'
+import { readFileSync } from 'node:fs'
+import path from 'node:path'
 import type mysql from 'mysql2/promise'
 import type { ResultSetHeader, RowDataPacket } from 'mysql2/promise'
 import { appendAudit, mapAuditRows } from './audit.js'
@@ -1054,6 +1056,103 @@ export async function finalizePeriodDecision(userId: number, actor: EvaluatorId)
       detail: `${docNumber}. SHA-256 berita acara: ${hash}`,
       status: 'Terkunci',
     })
+    return loadStateInternal(conn)
+  })
+}
+
+function extractSeedInserts(sql: string) {
+  const start = sql.indexOf('START TRANSACTION;')
+  if (start === -1) throw new ApiError(500, 'Berkas seed basis data tidak valid.')
+  const section = sql.slice(start + 'START TRANSACTION;'.length)
+  const statements: string[] = []
+  let current = ''
+  let inQuote = false
+
+  for (let i = 0; i < section.length; i += 1) {
+    const ch = section[i]
+    if (inQuote) {
+      current += ch
+      if (ch === '\\' && i + 1 < section.length) {
+        i += 1
+        current += section[i]
+      } else if (ch === "'" && section[i + 1] === "'") {
+        i += 1
+        current += "'"
+      } else if (ch === "'") {
+        inQuote = false
+      }
+      continue
+    }
+
+    if (ch === "'") {
+      inQuote = true
+      current += ch
+      continue
+    }
+
+    if (ch === ';') {
+      const trimmed = current.trim()
+      current = ''
+      if (trimmed.toUpperCase() === 'COMMIT') break
+      if (trimmed.toUpperCase().startsWith('INSERT INTO ')) {
+        statements.push(trimmed)
+      }
+      continue
+    }
+
+    current += ch
+  }
+
+  if (statements.length < 10) {
+    throw new ApiError(500, 'Data seed tidak lengkap untuk menjalankan reset.')
+  }
+  return statements
+}
+
+function loadSeedSql() {
+  const candidates = [
+    process.env.SEED_SQL_PATH,
+    path.resolve(process.cwd(), 'seed/01_gdss_beasiswa.sql'),
+    path.resolve(process.cwd(), '../db/init/01_gdss_beasiswa.sql'),
+  ].filter((entry): entry is string => Boolean(entry))
+
+  for (const candidate of candidates) {
+    try {
+      return readFileSync(candidate, 'utf8')
+    } catch {
+      continue
+    }
+  }
+  throw new ApiError(500, 'Berkas seed basis data tidak ditemukan di server.')
+}
+
+export async function resetSystemData(userId: number, actor: EvaluatorId) {
+  if (actor !== coordinator) throw new ApiError(403, 'Aksi ini tersedia untuk peran Kemahasiswaan.')
+
+  const sql = loadSeedSql()
+  const inserts = extractSeedInserts(sql)
+
+  return withTransaction(async (conn) => {
+    const tablesToClear = [
+      'audit_logs',
+      'hasil_borda',
+      'hasil_topsis',
+      'nilai_penilaian',
+      'bobot_penilai',
+      'sesi_penilaian',
+      'alternatif',
+      'periode_seleksi',
+      'kriteria',
+      'users',
+    ] as const
+
+    for (const table of tablesToClear) {
+      await conn.query(`DELETE FROM \`${table}\``)
+    }
+    for (const statement of inserts) {
+      await conn.query(statement)
+    }
+    await conn.query('UPDATE users SET last_login_at = NOW() WHERE id = ?', [userId])
     return loadStateInternal(conn)
   })
 }

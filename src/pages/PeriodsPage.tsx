@@ -1,10 +1,11 @@
-import { CalendarDays, CheckCircle2, ClipboardCheck, Plus } from 'lucide-react'
+import { CalendarDays, CheckCircle2, ClipboardCheck, Plus, RotateCcw } from 'lucide-react'
 import { useState } from 'react'
 import type { FormEvent } from 'react'
 import { Badge } from '../components/ui/Badge'
 import { Button } from '../components/ui/Button'
 import { EvaluationHeading, EvaluationPanel, fieldStyle } from '../components/ui/EvaluationUi'
 import { MetricCard } from '../components/ui/MetricCard'
+import { Modal } from '../components/ui/Modal'
 import { Table } from '../components/ui/Table'
 import { WorkflowStepper } from '../components/ui/WorkflowStepper'
 import { evaluators } from '../data/evaluators'
@@ -23,15 +24,35 @@ function dateLabel(value: string) {
   return dateFormat.format(new Date(value + 'T00:00:00Z'))
 }
 
-export function PeriodsPage({ evaluator }: { evaluator: Evaluator }) {
+export function PeriodsPage({ evaluator, onReset }: { evaluator: Evaluator; onReset?: () => void }) {
   const { quota, dataset, sessions } = useGDSS()
-  const { activePeriod, periods, phase, addDraft, busy } = useSelection()
+  const { activePeriod, periods, phase, addDraft, resetSystem, busy } = useSelection()
   const [draft, setDraft] = useState<PeriodDraft>(emptyDraft)
   const [reviewing, setReviewing] = useState(false)
+  const [resetConfirm, setResetConfirm] = useState(false)
+  const [resetError, setResetError] = useState('')
+  const [resetNotice, setResetNotice] = useState('')
   const [notice, setNotice] = useState('')
   const [error, setError] = useState('')
   const canManage = evaluator.id === coordinator
   const finished = evaluators.filter(({ id }) => sessions[id].status === 'terkunci').length
+
+  async function confirmReset() {
+    if (!canManage || busy) return
+    setResetError('')
+    setResetNotice('')
+    setNotice('')
+    try {
+      await resetSystem()
+      onReset?.()
+      setDraft(emptyDraft)
+      setReviewing(false)
+      setResetConfirm(false)
+      setResetNotice('Seluruh data periode dan penilaian telah dikembalikan ke kondisi awal.')
+    } catch (cause) {
+      setResetError(cause instanceof Error ? cause.message : 'Reset data gagal dijalankan.')
+    }
+  }
 
   async function submit(event: FormEvent<HTMLFormElement>) {
     event.preventDefault()
@@ -59,7 +80,18 @@ export function PeriodsPage({ evaluator }: { evaluator: Evaluator }) {
 
   return (
     <div className="space-y-5">
-      <EvaluationHeading title="Manajemen Periode Seleksi Beasiswa" description={canManage ? 'Pantau siklus penilaian aktif dan siapkan draf periode berikutnya.' : 'Pantau siklus penilaian aktif dan riwayat periode.'} />
+      <EvaluationHeading title="Manajemen Periode Seleksi Beasiswa" description={canManage ? 'Pantau siklus penilaian aktif dan siapkan draf periode berikutnya.' : 'Pantau siklus penilaian aktif dan riwayat periode.'}>
+        {canManage && (
+          <Button variant="secondary" disabled={busy} aria-haspopup="dialog" onClick={() => { setResetError(''); setResetConfirm(true) }}>
+            <RotateCcw size={16} aria-hidden="true" /> Reset Data Awal
+          </Button>
+        )}
+      </EvaluationHeading>
+      {resetNotice && (
+        <p role="status" className="rounded-lg border border-teal-200 bg-teal-50 px-4 py-3 text-sm font-medium text-teal-900">
+          {resetNotice}
+        </p>
+      )}
       <section className="space-y-4 rounded-xl bg-navy-950 p-5 text-white sm:p-6" aria-label="Periode berjalan aktif">
         <div className="flex flex-wrap items-start justify-between gap-3">
           <div>
@@ -139,6 +171,19 @@ export function PeriodsPage({ evaluator }: { evaluator: Evaluator }) {
           </EvaluationPanel>
         )}
       </div>
+
+      <Modal open={canManage && resetConfirm} title="Konfirmasi Reset Data Awal" onClose={() => { if (!busy) setResetConfirm(false) }}>
+        <p className="text-sm leading-relaxed text-slate-700">
+          Seluruh perubahan kandidat, bobot, nilai penilaian, kuota, konsensus, pengesahan, serta riwayat audit akan dikembalikan ke data awal (periode PRD-2025-1, 20 kandidat, 3 sesi penilai berstatus draf).
+        </p>
+        {resetError && <p role="alert" className="mt-2 text-sm font-medium text-orange-900">{resetError}</p>}
+        <div className="mt-5 flex flex-wrap justify-end gap-2">
+          <Button variant="secondary" disabled={busy} onClick={() => setResetConfirm(false)}>Batal</Button>
+          <Button disabled={busy} onClick={() => void confirmReset()}>
+            <RotateCcw size={16} aria-hidden="true" /> {busy ? 'Mereset...' : 'Ya, Reset Data'}
+          </Button>
+        </div>
+      </Modal>
     </div>
   )
 }

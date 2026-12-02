@@ -79,10 +79,14 @@ export default function App() {
   const evaluator = evaluators.find(({ id }) => id === evaluatorId) ?? evaluators[0]
   const weightDraft = weightDrafts[evaluatorId] ?? {}
 
-  async function handleLogout() {
-    await logout()
+  function clearDrafts() {
     setWeightDrafts({})
     setAssessmentDrafts({})
+  }
+
+  async function handleLogout() {
+    await logout()
+    clearDrafts()
     setActivePage('login')
   }
 
@@ -122,11 +126,11 @@ export default function App() {
       case 'borda':
         return <ConsensusPage evaluator={evaluator} />
       case 'pengesahan':
-        return <ValidationPage evaluator={evaluator} onReports={() => setActivePage('laporan')} />
+        return <ValidationPage evaluator={evaluator} onReports={() => setActivePage('laporan')} onReset={clearDrafts} />
       case 'profil':
         return <ProfilePage key={evaluator.id} evaluator={evaluator} onLogout={() => void handleLogout()} />
       case 'periode':
-        return <PeriodsPage evaluator={evaluator} />
+        return <PeriodsPage evaluator={evaluator} onReset={clearDrafts} />
       case 'laporan':
         return <ReportsPage />
       case 'audit':

@@ -1,4 +1,4 @@
-import { ArrowRight, ClipboardCheck, LockKeyhole, ShieldCheck } from 'lucide-react'
+import { ArrowRight, ClipboardCheck, LockKeyhole, RotateCcw, ShieldCheck } from 'lucide-react'
 import { useState } from 'react'
 import { Badge } from '../components/ui/Badge'
 import { Button } from '../components/ui/Button'
@@ -13,10 +13,12 @@ import { useGDSS } from '../state/GDSSContext'
 import { useSelection } from '../state/SelectionContext'
 import type { Evaluator } from '../types'
 
-export function ValidationPage({ evaluator, onReports }: { evaluator: Evaluator; onReports: () => void }) {
+export function ValidationPage({ evaluator, onReports, onReset }: { evaluator: Evaluator; onReports: () => void; onReset?: () => void }) {
   const { dataset, sessions, borda, allLocked, quota } = useGDSS()
-  const { phase, consensus, finalDecision, busy, runConsensus, finalize } = useSelection()
+  const { phase, consensus, finalDecision, busy, runConsensus, finalize, resetSystem } = useSelection()
   const [confirm, setConfirm] = useState(false)
+  const [resetConfirm, setResetConfirm] = useState(false)
+  const [notice, setNotice] = useState('')
   const [error, setError] = useState('')
   const canManage = evaluator.id === coordinator
   const current = finalDecision?.payload.borda ?? consensus?.borda ?? borda
@@ -24,14 +26,20 @@ export function ValidationPage({ evaluator, onReports }: { evaluator: Evaluator;
   const complete = evaluators.filter(({ id }) => sessions[id].status === 'terkunci').length
   const names = new Map(dataset.alternatives.map((candidate) => [candidate.id, candidate]))
 
-  async function execute(action: 'consensus' | 'final') {
+  async function execute(action: 'consensus' | 'final' | 'reset') {
     if (!canManage) return
     setError('')
+    setNotice('')
     try {
       if (action === 'consensus') await runConsensus()
-      else {
+      else if (action === 'final') {
         await finalize()
         setConfirm(false)
+      } else {
+        await resetSystem()
+        onReset?.()
+        setResetConfirm(false)
+        setNotice('Data seleksi telah dikembalikan ke kondisi awal (20 kandidat, 3 sesi penilai draf).')
       }
     } catch (cause) {
       setError(cause instanceof Error ? cause.message : 'Proses gagal. Coba kembali.')
@@ -89,7 +97,14 @@ export function ValidationPage({ evaluator, onReports }: { evaluator: Evaluator;
         {finalDecision ? (
           <div className="flex flex-wrap items-center justify-between gap-3">
             <p className="flex items-center gap-2 text-sm font-semibold text-teal-900"><LockKeyhole size={18} aria-hidden="true" /> Disahkan / Terkunci · {formatWIB(finalDecision.payload.approvedAt)}</p>
-            <Button onClick={onReports}>Buka Berita Acara <ArrowRight size={16} aria-hidden="true" /></Button>
+            <div className="flex flex-wrap gap-2">
+              {canManage && (
+                <Button variant="secondary" disabled={busy} aria-haspopup="dialog" onClick={() => { setError(''); setResetConfirm(true) }}>
+                  <RotateCcw size={16} aria-hidden="true" /> Reset Data Awal
+                </Button>
+              )}
+              <Button onClick={onReports}>Buka Berita Acara <ArrowRight size={16} aria-hidden="true" /></Button>
+            </div>
           </div>
         ) : canManage ? (
           <div className="flex flex-wrap items-center justify-between gap-3">
@@ -98,6 +113,9 @@ export function ValidationPage({ evaluator, onReports }: { evaluator: Evaluator;
                 consensus ? 'Konsensus siap disahkan.' : 'Jalankan konsensus sebelum mengesahkan hasil.'}
             </p>
             <div className="flex flex-wrap gap-2">
+              <Button variant="secondary" disabled={busy} aria-haspopup="dialog" onClick={() => { setError(''); setResetConfirm(true) }}>
+                <RotateCcw size={16} aria-hidden="true" /> Reset Data Awal
+              </Button>
               <Button variant="secondary" onClick={() => void execute('consensus')} disabled={!eligible || !!consensus}>Jalankan Konsensus Borda</Button>
               <Button onClick={() => { setError(''); setConfirm(true) }} disabled={!eligible || !consensus} aria-haspopup="dialog">
                 <ShieldCheck size={17} aria-hidden="true" /> Sahkan Hasil Akhir
@@ -112,7 +130,8 @@ export function ValidationPage({ evaluator, onReports }: { evaluator: Evaluator;
           </div>
         )}
         {busy && <p role="status" className="text-sm text-slate-700">Memproses hasil dan audit...</p>}
-        {error && !confirm && <p role="alert" className="text-sm font-medium text-orange-900">{error}</p>}
+        {notice && <p role="status" className="text-sm font-medium text-teal-900">{notice}</p>}
+        {error && !confirm && !resetConfirm && <p role="alert" className="text-sm font-medium text-orange-900">{error}</p>}
       </div>
 
       <Modal open={canManage && confirm && !finalDecision} title="Konfirmasi Pengesahan Hasil Akhir" onClose={() => { if (!busy) setConfirm(false) }}>
@@ -124,6 +143,19 @@ export function ValidationPage({ evaluator, onReports }: { evaluator: Evaluator;
           <Button variant="secondary" disabled={busy} onClick={() => setConfirm(false)}>Batal</Button>
           <Button disabled={busy} onClick={() => void execute('final')}>
             <ShieldCheck size={17} aria-hidden="true" /> {busy ? 'Mengesahkan...' : 'Ya, Sahkan Hasil'}
+          </Button>
+        </div>
+      </Modal>
+
+      <Modal open={canManage && resetConfirm} title="Konfirmasi Reset Data Awal" onClose={() => { if (!busy) setResetConfirm(false) }}>
+        <p className="text-sm leading-relaxed text-slate-700">
+          Seluruh perubahan kandidat, bobot, nilai penilaian, kuota, konsensus, pengesahan, serta riwayat audit akan dikembalikan ke data awal (periode PRD-2025-1, 20 kandidat, 3 sesi penilai berstatus draf).
+        </p>
+        {error && <p role="alert" className="mt-2 text-sm font-medium text-orange-900">{error}</p>}
+        <div className="mt-5 flex flex-wrap justify-end gap-2">
+          <Button variant="secondary" disabled={busy} onClick={() => setResetConfirm(false)}>Batal</Button>
+          <Button disabled={busy} onClick={() => void execute('reset')}>
+            <RotateCcw size={16} aria-hidden="true" /> {busy ? 'Mereset...' : 'Ya, Reset Data'}
           </Button>
         </div>
       </Modal>
