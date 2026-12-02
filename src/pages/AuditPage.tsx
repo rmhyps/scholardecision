@@ -1,4 +1,4 @@
-import { Activity, ClipboardList, Download, Eye, RotateCcw, ShieldCheck, UsersRound } from 'lucide-react'
+import { Activity, ClipboardList, Download, Eye, FileSpreadsheet, RotateCcw, ShieldCheck, UsersRound } from 'lucide-react'
 import { useState } from 'react'
 import { Badge } from '../components/ui/Badge'
 import { Button } from '../components/ui/Button'
@@ -7,9 +7,9 @@ import { MetricCard } from '../components/ui/MetricCard'
 import { Modal } from '../components/ui/Modal'
 import { Table } from '../components/ui/Table'
 import { evaluators } from '../data/evaluators'
-import { auditCategories, auditCsv, dayWIB, formatWIB, shortHash } from '../lib/auditTrail'
+import { auditCategories, auditCsv, auditXlsx, dayWIB, formatWIB, shortHash } from '../lib/auditTrail'
 import type { AuditRecord } from '../lib/auditTrail'
-import { downloadCsv } from '../lib/csv'
+import { downloadCsv, downloadXlsx } from '../lib/csv'
 import { approvalSteps } from '../lib/selectionWorkflow'
 import { useGDSS } from '../state/GDSSContext'
 import { useSelection } from '../state/SelectionContext'
@@ -49,6 +49,10 @@ export function AuditPage() {
     <div className="space-y-5">
       <EvaluationHeading title="Riwayat Aktivitas & Log Sistem" description="Tinjau perubahan evaluasi, kuota, periode, profil, dan keputusan yang tercatat pada basis data.">
         <div className="flex flex-wrap items-center gap-2">
+          <Button variant="secondary" disabled={!audit.length}
+            onClick={() => downloadXlsx(auditXlsx(audit, actorName), 'Audit-Trail-ScholarDecision.xlsx')}>
+            <FileSpreadsheet size={16} aria-hidden="true" /> Ekspor Excel (.xlsx)
+          </Button>
           <Button variant="secondary" disabled={!audit.length}
             onClick={() => downloadCsv(auditCsv(audit, actorName), 'Audit-Trail-ScholarDecision.csv')}>
             <Download size={16} aria-hidden="true" /> Ekspor CSV

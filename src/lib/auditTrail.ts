@@ -1,4 +1,5 @@
 import { toCsv } from './csv.ts'
+import { buildXlsx } from './xlsx.ts'
 import type { AuditEvent, AuditRecord } from '../types/index.ts'
 
 export type { AuditEvent, AuditRecord, AuditStatus } from '../types/index.ts'
@@ -72,11 +73,32 @@ export function shortHash(hash: string) {
   return hash.slice(0, 10) + '...' + hash.slice(-6)
 }
 
+const auditHeadings = ['Urutan', 'Waktu (WIB)', 'Pengguna / Peran', 'Kategori', 'Aksi', 'Detail Transaksi', 'Status', 'Hash Sebelumnya', 'Hash SHA-256'] as const
+
 export function auditCsv(records: readonly AuditRecord[], actorLabel: (actor: AuditRecord['actor']) => string) {
-  const headings = ['Urutan', 'Waktu (WIB)', 'Pengguna / Peran', 'Kategori', 'Aksi', 'Detail Transaksi', 'Status', 'Hash Sebelumnya', 'Hash SHA-256']
   const rows = records.map((record) => [
     record.sequence, formatWIB(record.recordedAt), actorLabel(record.actor), auditCategories[record.category],
     record.action, record.detail, record.status, record.previousHash ?? '', record.hash,
   ])
-  return toCsv([headings, ...rows])
+  return toCsv([auditHeadings, ...rows])
+}
+
+export function auditXlsx(records: readonly AuditRecord[], actorLabel: (actor: AuditRecord['actor']) => string) {
+  const rows = records.map((record) => [
+    { value: record.sequence, format: 'int' as const },
+    { value: formatWIB(record.recordedAt), format: 'text' as const },
+    { value: actorLabel(record.actor), format: 'text' as const },
+    { value: auditCategories[record.category], format: 'text' as const },
+    { value: record.action, format: 'text' as const },
+    { value: record.detail, format: 'text' as const },
+    { value: record.status, format: 'text' as const },
+    { value: record.previousHash ?? '', format: 'text' as const },
+    { value: record.hash, format: 'text' as const },
+  ])
+  return buildXlsx([{
+    name: 'Audit Trail',
+    headers: auditHeadings,
+    rows,
+    columnWidths: [10, 24, 22, 18, 28, 44, 16, 48, 48],
+  }])
 }

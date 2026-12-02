@@ -1,4 +1,7 @@
 import { toCsv } from './csv.ts'
+import { formatIPK, formatPrecision, formatScore } from './gdssFormat.ts'
+import { buildXlsx } from './xlsx.ts'
+import type { ExcelCell, ExcelSheet } from './xlsx.ts'
 import type { TopsisByEvaluator } from './selectionWorkflow.ts'
 import type { BordaResult, BordaStatus, Candidate } from '../types/index.ts'
 
@@ -42,21 +45,98 @@ export function toReportRows(alternatives: readonly Candidate[], borda: BordaRes
 
 export type ReportRows = ReturnType<typeof toReportRows>
 
-export function reportCsv(rows: ReportRows, number: string, approved: boolean, topsis: TopsisByEvaluator) {
-  const headings = [
-    'Peringkat', 'Kode', 'Nama', 'NIM', 'Program Studi', 'IPK', 'Poin Borda', 'Status Kuota',
-    'TOPSIS Kemahasiswaan', 'TOPSIS Dosen Wali', 'TOPSIS Pengelola Beasiswa',
-    'Nomor Berita Acara', 'Status Dokumen',
-  ]
-  const preferences = (result: TopsisByEvaluator[keyof TopsisByEvaluator]) =>
+const reportHeadings = [
+  'Peringkat', 'Kode', 'Nama', 'NIM', 'Program Studi', 'IPK', 'Poin Borda', 'Status Kuota',
+  'TOPSIS Kemahasiswaan', 'TOPSIS Dosen Wali', 'TOPSIS Pengelola Beasiswa',
+  'Nomor Berita Acara', 'Status Dokumen',
+] as const
+
+function preferenceLookup(topsis: TopsisByEvaluator) {
+  const mapOf = (result: TopsisByEvaluator[keyof TopsisByEvaluator]) =>
     new Map(result?.rankings.map(({ alternativeId, preference }) => [alternativeId, preference]))
-  const academic = preferences(topsis['dosen-wali'])
-  const financial = preferences(topsis['pengelola-beasiswa'])
-  const studentAffairs = preferences(topsis.kemahasiswaan)
+  return {
+    studentAffairs: mapOf(topsis.kemahasiswaan),
+    academic: mapOf(topsis['dosen-wali']),
+    financial: mapOf(topsis['pengelola-beasiswa']),
+  }
+}
+
+export function reportCsv(rows: ReportRows, number: string, approved: boolean, topsis: TopsisByEvaluator) {
+  const { studentAffairs, academic, financial } = preferenceLookup(topsis)
+  const formatPref = (value: number | undefined) => (value === undefined ? '' : formatPrecision(value))
   const records = rows.map(({ rank, code, name, nim, program, ipk, points, status }) => [
-    rank, code, name, nim, program, ipk, points, reportStatusLabels[status],
-    studentAffairs.get(code) ?? '', academic.get(code) ?? '', financial.get(code) ?? '',
+    formatScore(rank), code, name, nim, program, formatIPK(ipk), formatScore(points), reportStatusLabels[status],
+    formatPref(studentAffairs.get(code)), formatPref(academic.get(code)), formatPref(financial.get(code)),
     number, approved ? 'Disahkan' : 'Draf',
   ])
-  return toCsv([headings, ...records])
+  return toCsv([reportHeadings, ...records])
+}
+
+export interface ReportExcelMeta {
+  periodCode?: string
+  periodName?: string
+  quota?: number
+  concordance?: string
+  approvedAt?: string
+}
+
+export function reportXlsx(
+  rows: ReportRows,
+  number: string,
+  approved: boolean,
+  topsis: TopsisByEvaluator,
+  meta?: ReportExcelMeta,
+) {
+  const { studentAffairs, academic, financial } = preferenceLookup(topsis)
+  const prefCell = (value: number | undefined): ExcelCell =>
+    value === undefined ? { value: '', format: 'text' } : { value, format: 'decimal6' }
+
+  const highlightRows = new Set<number>()
+  const sheetRows: (string | number | ExcelCell)[][] = rows.map((row, index) => {
+    if (row.status === 'lolos') highlightRows.add(index)
+    return [
+      { value: row.rank, format: 'score' },
+      { value: row.code, format: 'text' },
+      { value: row.name, format: 'text' },
+      { value: row.nim, format: 'text' },
+      { value: row.program, format: 'text' },
+      { value: row.ipk, format: 'decimal2' },
+      { value: row.points, format: 'score' },
+      { value: reportStatusLabels[row.status], format: 'text', emphasis: row.status === 'lolos' },
+      prefCell(studentAffairs.get(row.code)),
+      prefCell(academic.get(row.code)),
+      prefCell(financial.get(row.code)),
+      { value: number, format: 'text' },
+      { value: approved ? 'Disahkan' : 'Draf', format: 'text' },
+    ]
+  })
+
+  const sheets: ExcelSheet[] = [{
+    name: 'Rekap Seleksi',
+    headers: reportHeadings,
+    rows: sheetRows,
+    highlightRows,
+    columnWidths: [11, 8, 24, 14, 22, 8, 12, 24, 22, 20, 25, 28, 15],
+  }]
+
+  if (meta) {
+    sheets.push({
+      name: 'Info Dokumen',
+      headers: ['Keterangan', 'Nilai'],
+      rows: [
+        ['Institusi', institution[1]],
+        ['Unit', institution[2]],
+        ['Nomor Berita Acara', number],
+        ['Kode Periode', meta.periodCode ?? '-'],
+        ['Nama Periode', meta.periodName ?? '-'],
+        ['Status Dokumen', approved ? 'Disahkan' : 'Draf'],
+        ['Kuota Penerima', meta.quota !== undefined ? `${meta.quota} mahasiswa` : '-'],
+        ['Konsistensi Kendall W', meta.concordance ?? '-'],
+        ['Waktu Pengesahan', meta.approvedAt ?? 'Menunggu pengesahan'],
+      ],
+      columnWidths: [24, 52],
+    })
+  }
+
+  return buildXlsx(sheets)
 }

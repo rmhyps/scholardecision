@@ -6,8 +6,8 @@ import { EvaluationHeading } from '../components/ui/EvaluationUi'
 import { evaluators } from '../data/evaluators'
 import { formatWIB, shortHash } from '../lib/auditTrail'
 import { formatIPK, formatScore, formatWeight } from '../lib/gdssFormat'
-import { concordanceLabel, institution, reportCsv, reportNotice, reportStatusLabels, reportTitle, toReportRows } from '../lib/reportData'
-import { downloadCsv, downloadFile } from '../lib/csv'
+import { concordanceLabel, institution, reportCsv, reportNotice, reportStatusLabels, reportTitle, reportXlsx, toReportRows } from '../lib/reportData'
+import { downloadCsv, downloadFile, downloadXlsx } from '../lib/csv'
 import { kendallW, reportSigners } from '../lib/selectionWorkflow'
 import { useGDSS } from '../state/GDSSContext'
 import { useSelection } from '../state/SelectionContext'
@@ -40,6 +40,17 @@ export function ReportsPage() {
     } finally { setExporting(false) }
   }
 
+  function excel() {
+    const bytes = reportXlsx(rows, number, !!payload, topsis, {
+      periodCode,
+      periodName: payload?.periodName ?? activePeriod?.name ?? '-',
+      quota: payload?.borda.quota ?? quota,
+      concordance: concordanceLabel(agreement),
+      approvedAt: payload ? formatWIB(payload.approvedAt) : undefined,
+    })
+    downloadXlsx(bytes, 'Rekap-Seleksi-' + periodCode + '.xlsx')
+  }
+
   function csv() {
     downloadCsv(reportCsv(rows, number, !!payload, topsis), 'Rekap-Seleksi-' + periodCode + '.csv')
   }
@@ -58,7 +69,8 @@ export function ReportsPage() {
         </EvaluationHeading>
         <div className="flex flex-wrap gap-2">
           <Button variant="secondary" onClick={() => window.print()}><Printer size={17} aria-hidden="true" /> Cetak Laporan</Button>
-          <Button variant="secondary" onClick={csv} disabled={!rows.length}><FileSpreadsheet size={17} aria-hidden="true" /> Ekspor Excel/CSV</Button>
+          <Button variant="secondary" onClick={excel} disabled={!rows.length}><FileSpreadsheet size={17} aria-hidden="true" /> Ekspor Excel (.xlsx)</Button>
+          <Button variant="secondary" onClick={csv} disabled={!rows.length}><Download size={17} aria-hidden="true" /> Ekspor CSV</Button>
           <Button onClick={() => void pdf()} disabled={!payload || exporting}><Download size={17} aria-hidden="true" />{exporting ? 'Membuat PDF...' : 'Ekspor PDF Resmi'}</Button>
           {finalDecision && <Button variant="ghost" onClick={proof}><ShieldCheck size={17} aria-hidden="true" /> Unduh Bukti Digital</Button>}
         </div>

@@ -2,8 +2,9 @@ import assert from 'node:assert/strict'
 import { readFileSync } from 'node:fs'
 import { test } from 'node:test'
 import { gdssDataset } from './fixtures/gdssDataset.ts'
-import { auditCsv, createAuditRecord, verifyAuditChain } from '../src/lib/auditTrail.ts'
-import { reportCsv, toReportRows } from '../src/lib/reportData.ts'
+import { auditCsv, auditXlsx, createAuditRecord, verifyAuditChain } from '../src/lib/auditTrail.ts'
+import { formatPrecision } from '../src/lib/gdssFormat.ts'
+import { reportCsv, reportXlsx, toReportRows } from '../src/lib/reportData.ts'
 import { calculateBorda } from '../src/lib/borda.ts'
 import { calculateTOPSIS } from '../src/lib/topsis.ts'
 import { createGDSSState, deriveGDSS, gdssReducer } from '../src/state/gdssState.ts'
@@ -285,23 +286,51 @@ test('daftar dapat kosong dan perubahan ditolak setelah pengesahan', () => {
   assert.equal(deriveGDSS(restarted).borda.quota, 1)
 })
 
-test('CSV rekap memuat status kuota, poin, dan tiga preferensi TOPSIS', () => {
+test('CSV rekap memuat status kuota, poin, dan tiga preferensi TOPSIS dalam format Excel Indonesia', () => {
   const state = gdssReducer(createGDSSState(gdssDataset), {
     type: 'add-candidate',
-    input: { ...newCandidateInput, name: '=1+1', program: 'Data, Sains' },
+    input: { ...newCandidateInput, name: '=1+1', program: 'Data; Sains & AI' },
   })
   const { borda, topsis } = deriveGDSS(state)
   const csv = reportCsv(toReportRows(state.alternatives, borda), 'DEMO-001', false, topsis)
   assert.equal(csv.charCodeAt(0), 0xFEFF)
   assert.equal(csv.split('\r\n').length, 22)
-  assert.match(csv, /"Status Kuota","TOPSIS Kemahasiswaan","TOPSIS Dosen Wali","TOPSIS Pengelola Beasiswa"/)
-  const addedRow = csv.split('\r\n').find((row) => row.includes('"A21"'))
-  assert.ok(addedRow.includes(`"'=1+1","202611001","Data, Sains"`))
-  const preferences = evaluatorIds.map((id) => topsis[id].rankings.find(({ alternativeId }) => alternativeId === 'A21').preference)
-  assert.ok(addedRow.includes(preferences.map((score) => '"' + score + '"').join(',')))
+  assert.match(csv, /Status Kuota;TOPSIS Kemahasiswaan;TOPSIS Dosen Wali;TOPSIS Pengelola Beasiswa/)
+  const addedRow = csv.split('\r\n').find((row) => row.includes(';A21;'))
+  assert.ok(addedRow, 'baris A21 harus tersedia')
+  assert.ok(addedRow.includes(`'=1+1;202611001;"Data; Sains & AI";4,00`))
+  const preferences = evaluatorIds.map((id) => formatPrecision(topsis[id].rankings.find(({ alternativeId }) => alternativeId === 'A21').preference))
+  assert.ok(addedRow.includes(preferences.join(';')))
 })
 
-test('CSV audit memuat waktu WIB dan hash SHA-256 lengkap seluruh entri', async () => {
+test('XLSX rekap dan audit menghasilkan arsip OOXML valid beserta escaping XML dan formula', () => {
+  const state = gdssReducer(createGDSSState(gdssDataset), {
+    type: 'add-candidate',
+    input: { ...newCandidateInput, name: '=SUM(A1)', program: 'Sains & Teknologi' },
+  })
+  const { borda, topsis } = deriveGDSS(state)
+  const bytes = reportXlsx(toReportRows(state.alternatives, borda), 'DEMO-001', false, topsis, {
+    periodCode: 'PRD-2025-1',
+    periodName: 'Beasiswa Prestasi 2025/2026',
+    quota: 2,
+    concordance: '0,942',
+  })
+  assert.equal(bytes[0], 0x50)
+  assert.equal(bytes[1], 0x4b)
+  assert.equal(bytes[2], 0x03)
+  assert.equal(bytes[3], 0x04)
+  const decoded = new TextDecoder().decode(bytes)
+  for (const part of ['[Content_Types].xml', '_rels/.rels', 'xl/workbook.xml', 'xl/_rels/workbook.xml.rels', 'xl/styles.xml', 'xl/worksheets/sheet1.xml', 'xl/worksheets/sheet2.xml']) {
+    assert.ok(decoded.includes(part), `bagian ${part} harus ada di arsip XLSX`)
+  }
+  assert.ok(decoded.includes('&apos;=SUM(A1)'))
+  assert.ok(decoded.includes('Sains &amp; Teknologi'))
+  assert.ok(decoded.includes('autoFilter'))
+  assert.ok(decoded.includes('Rekap Seleksi'))
+  assert.ok(decoded.includes('Info Dokumen'))
+})
+
+test('CSV dan XLSX audit memuat waktu WIB dan hash SHA-256 lengkap seluruh entri', async () => {
   const event = { actor: 'sistem', category: 'akses', action: 'Memulai sesi', detail: 'Inisialisasi', status: 'Tervalidasi' }
   const first = await createAuditRecord(event, '2025-01-01T00:00:00Z')
   const second = await createAuditRecord({ ...event, action: 'Mencatat transaksi' }, '2025-01-01T00:01:00Z', first)
@@ -311,7 +340,12 @@ test('CSV audit memuat waktu WIB dan hash SHA-256 lengkap seluruh entri', async 
   assert.equal(csv.charCodeAt(0), 0xFEFF)
   const [, firstRow, secondRow] = csv.split('\r\n')
   assert.ok(firstRow.includes('07.00.00 WIB'))
-  assert.ok(firstRow.endsWith('"' + first.hash + '"'))
-  assert.ok(secondRow.endsWith('"' + second.hash + '"'))
+  assert.ok(firstRow.endsWith(';' + first.hash))
+  assert.ok(secondRow.endsWith(';' + second.hash))
   assert.match(second.hash, /^[a-f0-9]{64}$/)
+
+  const xlsx = auditXlsx(records, () => 'Sistem GDSS')
+  assert.equal(xlsx[0], 0x50)
+  assert.equal(xlsx[1], 0x4b)
+  assert.ok(new TextDecoder().decode(xlsx).includes(second.hash))
 })
