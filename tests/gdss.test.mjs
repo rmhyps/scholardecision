@@ -1,7 +1,7 @@
 import assert from 'node:assert/strict'
 import { readFileSync } from 'node:fs'
 import { test } from 'node:test'
-import { gdssDataset } from '../src/data/gdssDataset.ts'
+import { gdssDataset } from './fixtures/gdssDataset.ts'
 import { auditCsv, createAuditRecord, verifyAuditChain } from '../src/lib/auditTrail.ts'
 import { reportCsv, toReportRows } from '../src/lib/reportData.ts'
 import { calculateBorda } from '../src/lib/borda.ts'
@@ -200,7 +200,7 @@ test('mesin menolak nilai hilang, total bobot salah, daftar ganda, dan kuota inv
 
 test('perubahan draf menghitung ulang hasil dan kunci menjaga nilai serta bobot', () => {
   const evaluatorId = 'kemahasiswaan'
-  const base = createGDSSState()
+  const base = createGDSSState(gdssDataset)
   const initial = deriveGDSS(base)
   assert.equal(base.sessions[evaluatorId].status, 'draf')
   assert.ok(initial.borda)
@@ -245,7 +245,7 @@ const newCandidateInput = {
 }
 
 test('tambah dan hapus kandidat menyelaraskan ketiga matriks serta peringkat', () => {
-  const initial = createGDSSState()
+  const initial = createGDSSState(gdssDataset)
   const baseline = deriveGDSS(initial)
   const locked = gdssReducer(initial, { type: 'lock-evaluation', evaluatorId: 'dosen-wali' })
   const added = gdssReducer(locked, { type: 'add-candidate', input: newCandidateInput })
@@ -269,7 +269,7 @@ test('tambah dan hapus kandidat menyelaraskan ketiga matriks serta peringkat', (
 })
 
 test('daftar dapat kosong dan perubahan ditolak setelah pengesahan', () => {
-  const initial = createGDSSState()
+  const initial = createGDSSState(gdssDataset)
   const frozen = gdssReducer(initial, { type: 'freeze-quota' })
   assert.equal(gdssReducer(frozen, { type: 'add-candidate', input: newCandidateInput }), frozen)
   assert.equal(gdssReducer(frozen, { type: 'delete-candidate', id: 'A01' }), frozen)
@@ -286,7 +286,7 @@ test('daftar dapat kosong dan perubahan ditolak setelah pengesahan', () => {
 })
 
 test('CSV rekap memuat status kuota, poin, dan tiga preferensi TOPSIS', () => {
-  const state = gdssReducer(createGDSSState(), {
+  const state = gdssReducer(createGDSSState(gdssDataset), {
     type: 'add-candidate',
     input: { ...newCandidateInput, name: '=1+1', program: 'Data, Sains' },
   })

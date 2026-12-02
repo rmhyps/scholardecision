@@ -47,18 +47,18 @@ export function AuditPage() {
 
   return (
     <div className="space-y-5">
-      <EvaluationHeading title="Riwayat Aktivitas & Log Sistem" description="Tinjau perubahan evaluasi, kuota, periode, profil, dan keputusan pada sesi simulasi ini.">
+      <EvaluationHeading title="Riwayat Aktivitas & Log Sistem" description="Tinjau perubahan evaluasi, kuota, periode, profil, dan keputusan yang tercatat pada basis data.">
         <div className="flex flex-wrap items-center gap-2">
           <Button variant="secondary" disabled={!audit.length}
             onClick={() => downloadCsv(auditCsv(audit, actorName), 'Audit-Trail-ScholarDecision.csv')}>
             <Download size={16} aria-hidden="true" /> Ekspor CSV
           </Button>
-          <Badge tone={validChain ? 'active' : 'info'}>{validChain ? 'Rantai SHA-256 terverifikasi' : 'Audit simulasi'}</Badge>
+          <Badge tone={validChain ? 'active' : 'info'}>{validChain ? 'Rantai SHA-256 terverifikasi' : 'Pemeriksaan audit'}</Badge>
         </div>
       </EvaluationHeading>
       <dl className="grid gap-3 sm:grid-cols-2 xl:grid-cols-4">
         <MetricCard label="Total Log Hari Ini" value={audit.filter(({ recordedAt }) => dayWIB(recordedAt) === today).length} icon={ClipboardList} />
-        <MetricCard label="Status Sesi Penilai" value={Math.round(sessionCount / evaluators.length * 100) + '% Aktif'} detail={sessionCount + ' sesi simulasi tersedia'} icon={UsersRound} />
+        <MetricCard label="Status Sesi Penilai" value={Math.round(sessionCount / evaluators.length * 100) + '% Aktif'} detail={sessionCount + ' sesi penilai aktif'} icon={UsersRound} />
         <MetricCard label="Integritas Audit Log" value={validChain ? '100%' : integrity} detail={validChain ? 'SHA-256 seluruh entri valid' : 'Pemeriksaan rantai catatan'} icon={ShieldCheck} />
         <MetricCard label="Fase Saat Ini" value={approvalSteps[phase]} icon={Activity} tone="navy" />
       </dl>
@@ -91,7 +91,7 @@ export function AuditPage() {
         </div>
       </EvaluationPanel>
 
-      <EvaluationPanel title="Daftar Kronologi Audit GDSS" description="Setiap hash terkait dengan hash entri sebelumnya dalam rantai sesi browser.">
+      <EvaluationPanel title="Daftar Kronologi Audit GDSS" description="Setiap hash terkait dengan hash entri sebelumnya di basis data.">
         <Table caption="Kronologi audit GDSS" className="min-w-[46rem]">
           <thead><tr>{['Waktu (WIB)', 'Pengguna / Peran', 'Aksi & Detail Transaksi', 'Status', 'Detail'].map((label) => <th key={label} scope="col">{label}</th>)}</tr></thead>
           <tbody>

@@ -5,7 +5,6 @@ import { Button } from '../components/ui/Button'
 import { EvaluationHeading, EvaluationPanel } from '../components/ui/EvaluationUi'
 import { Modal } from '../components/ui/Modal'
 import { WorkflowStepper } from '../components/ui/WorkflowStepper'
-import { candidateDemoProfile } from '../data/candidateDemoProfiles'
 import { evaluators } from '../data/evaluators'
 import { formatWIB } from '../lib/auditTrail'
 import { formatIPK, formatScore } from '../lib/gdssFormat'
@@ -29,9 +28,9 @@ export function ValidationPage({ evaluator, onReports }: { evaluator: Evaluator;
     if (!canManage) return
     setError('')
     try {
-      if (action === 'consensus') await runConsensus(evaluator.id)
+      if (action === 'consensus') await runConsensus()
       else {
-        await finalize(evaluator.id)
+        await finalize()
         setConfirm(false)
       }
     } catch (cause) {
@@ -72,12 +71,11 @@ export function ValidationPage({ evaluator, onReports }: { evaluator: Evaluator;
             {current?.rankings.filter(({ status }) => status === 'lolos').map((ranking) => {
               const candidate = names.get(ranking.alternativeId)
               if (!candidate) return null
-              const profile = candidateDemoProfile(candidate)
               return (
                 <li key={candidate.id} className="flex flex-wrap items-center justify-between gap-3 rounded-lg bg-blue-50 p-3">
                   <div>
                     <p className="font-semibold"><span className="mr-1 text-teal-800">{formatScore(ranking.rank)}.</span> {candidate.name}</p>
-                    <p className="mt-1 text-xs text-slate-700">{candidate.id} · {profile.nim} · {profile.program} · IPK {formatIPK(candidate.referenceScores.C1)}</p>
+                    <p className="mt-1 text-xs text-slate-700">{candidate.id} · {candidate.nim ?? '-'} · {candidate.program ?? '-'} · IPK {formatIPK(candidate.referenceScores.C1)}</p>
                   </div>
                   <Badge tone="active">{formatScore(ranking.totalPoints)} poin</Badge>
                 </li>
@@ -118,13 +116,15 @@ export function ValidationPage({ evaluator, onReports }: { evaluator: Evaluator;
       </div>
 
       <Modal open={canManage && confirm && !finalDecision} title="Konfirmasi Pengesahan Hasil Akhir" onClose={() => { if (!busy) setConfirm(false) }}>
-        <p className="text-sm leading-relaxed text-slate-700">Apakah Anda yakin ingin mengesahkan hasil seleksi beasiswa? Tindakan ini bersifat final.</p>
-        <p className="mt-3 rounded-lg bg-blue-50 p-3 text-sm font-semibold">{current?.selected.length ?? 0} kandidat masuk kuota.</p>
-        {busy && <p role="status" className="mt-2 text-sm">Membentuk bukti digital simulasi...</p>}
-        {error && <p role="alert" className="mt-2 text-sm text-orange-900">{error}</p>}
+        <p className="text-sm leading-relaxed text-slate-700">
+          Keputusan final akan dikunci secara permanen untuk periode ini dan berita acara digital beserta tanda tangan kriptografis akan diterbitkan.
+        </p>
+        {error && <p role="alert" className="mt-2 text-sm font-medium text-orange-900">{error}</p>}
         <div className="mt-5 flex flex-wrap justify-end gap-2">
           <Button variant="secondary" disabled={busy} onClick={() => setConfirm(false)}>Batal</Button>
-          <Button disabled={busy} onClick={() => void execute('final')}>Ya, Sahkan</Button>
+          <Button disabled={busy} onClick={() => void execute('final')}>
+            <ShieldCheck size={17} aria-hidden="true" /> {busy ? 'Mengesahkan...' : 'Ya, Sahkan Hasil'}
+          </Button>
         </div>
       </Modal>
     </div>

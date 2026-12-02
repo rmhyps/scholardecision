@@ -1,0 +1,82 @@
+services:
+  mysql:
+    image: mysql:8.4
+    container_name: si-prac-mysql
+    restart: unless-stopped
+    environment:
+      MYSQL_ROOT_PASSWORD: gdss
+      MYSQL_DATABASE: gdss_beasiswa
+      MYSQL_USER: gdss
+      MYSQL_PASSWORD: gdss
+    ports:
+      - "127.0.0.1:3007:3306"
+    volumes:
+      - si_prac_mysql_data:/var/lib/mysql
+      - ./db/init:/docker-entrypoint-initdb.d:ro
+    healthcheck:
+      test: ["CMD", "mysqladmin", "ping", "-h", "localhost", "-ugdss", "-pgdss"]
+      interval: 10s
+      timeout: 5s
+      retries: 5
+    networks:
+      - si_prac_net
+
+  phpmyadmin:
+    image: phpmyadmin:latest
+    container_name: si-prac-phpmyadmin
+    restart: unless-stopped
+    depends_on:
+      mysql:
+        condition: service_healthy
+    environment:
+      PMA_HOST: mysql
+      PMA_PORT: 3306
+      UPLOAD_LIMIT: 64M
+    ports:
+      - "3081:80"
+    networks:
+      - si_prac_net
+
+  api:
+    build:
+      context: ./api
+    container_name: si-prac-api
+    restart: unless-stopped
+    depends_on:
+      mysql:
+        condition: service_healthy
+    environment:
+      PORT: 3000
+      DB_HOST: mysql
+      DB_PORT: 3306
+      DB_USER: gdss
+      DB_PASSWORD: gdss
+      DB_NAME: gdss_beasiswa
+      JWT_SECRET: gdss-scholardecision-jwt-2026
+    healthcheck:
+      test: ["CMD", "node", "-e", "fetch('http://127.0.0.1:3000/api/health').then(r=>process.exit(r.ok?0:1)).catch(()=>process.exit(1))"]
+      interval: 10s
+      timeout: 5s
+      retries: 5
+    networks:
+      - si_prac_net
+
+  web:
+    build:
+      context: .
+    container_name: si-prac-web
+    restart: unless-stopped
+    depends_on:
+      api:
+        condition: service_healthy
+    ports:
+      - "3082:80"
+    networks:
+      - si_prac_net
+
+volumes:
+  si_prac_mysql_data:
+
+networks:
+  si_prac_net:
+    name: si-prac-net

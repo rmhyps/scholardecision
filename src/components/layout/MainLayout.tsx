@@ -2,7 +2,9 @@ import { motion, useReducedMotion } from 'framer-motion'
 import { useEffect, useState } from 'react'
 import type { ReactNode } from 'react'
 import type { PageId } from '../../pages'
+import { useGDSS } from '../../state/GDSSContext'
 import type { EvaluatorId } from '../../types'
+import { Button } from '../ui/Button'
 import { Modal } from '../ui/Modal'
 import { Header } from './Header'
 import { Sidebar } from './Sidebar'
@@ -11,11 +13,12 @@ interface MainLayoutProps {
   activePage: PageId
   children: ReactNode
   evaluatorId: EvaluatorId
-  onNavigate: (page: PageId) => void
+  onNavigate: (page: Exclude<PageId, 'logout'>) => void
   onLogout?: () => void
 }
 
 export function MainLayout({ activePage, children, evaluatorId, onNavigate, onLogout }: MainLayoutProps) {
+  const { syncError, refreshing, refreshState, clearSyncError } = useGDSS()
   const [menuOpen, setMenuOpen] = useState(false)
   const reduceMotion = useReducedMotion()
 
@@ -47,8 +50,22 @@ export function MainLayout({ activePage, children, evaluatorId, onNavigate, onLo
           menuOpen={menuOpen}
           onOpenMenu={() => setMenuOpen(true)}
           onOpenProfile={() => onNavigate('profil')}
+          onNavigate={onNavigate}
         />
         <main id="konten-utama" tabIndex={-1} className="mx-auto max-w-6xl px-4 py-6 sm:px-6 lg:px-8 lg:py-8">
+          {syncError && (
+            <div role="alert" className="mb-5 flex flex-wrap items-center justify-between gap-3 rounded-xl border border-orange-200 bg-orange-50 p-4 text-sm text-orange-950">
+              <p>{syncError}</p>
+              <div className="flex flex-wrap gap-2">
+                <Button variant="secondary" className="min-h-9 px-3 py-1.5 text-xs" disabled={refreshing} onClick={() => void refreshState()}>
+                  {refreshing ? 'Menyinkronkan...' : 'Coba Lagi'}
+                </Button>
+                <Button variant="ghost" className="min-h-9 px-3 py-1.5 text-xs" onClick={clearSyncError}>
+                  Tutup
+                </Button>
+              </div>
+            </div>
+          )}
           <motion.div
             key={activePage}
             initial={reduceMotion ? false : { opacity: 0, y: 5 }}

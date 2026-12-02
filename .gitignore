@@ -3,3 +3,5 @@ dist/
 .npm-cache/
 .phase1-check/
 *.local
+.env
+.env.*

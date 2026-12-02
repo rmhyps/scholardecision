@@ -17,7 +17,7 @@ export function MetricCard({ label, value, icon: Icon, tone = 'default', detail 
       <dd className={cn('mt-2 text-3xl font-semibold tabular-nums tracking-tight', dark ? 'text-white' : 'text-slate-900')}>{value}</dd>
       {detail && <dd className={cn('mt-1 text-xs', dark ? 'text-teal-200' : 'text-slate-600')}>{detail}</dd>}
       <div aria-hidden="true" className={cn('absolute right-5 top-5 grid size-9 place-items-center rounded-lg', dark ? 'bg-navy-800 text-teal-200' : 'bg-teal-50 text-teal-800')}>
-        <Icon size={18} />
+        <Icon size={18} strokeWidth={1.75} />
       </div>
     </div>
   )

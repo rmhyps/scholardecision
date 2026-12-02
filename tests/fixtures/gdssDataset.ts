@@ -1,4 +1,4 @@
-import type { GDSSDataset } from '../types/index.ts'
+import type { GDSSDataset } from '../../src/types/index.ts'
 
 // Input simulasi dari ALTERNATIF, KRITERIA, BOBOT, PERIODE dan lima lembar nilai di Fix3.xlsx.
 // Nilai kolom D menjadi profil referensi. Matriks tiap penilai memakai kolom E, F, atau G.

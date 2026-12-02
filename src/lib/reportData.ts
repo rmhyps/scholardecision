@@ -1,16 +1,15 @@
-import { candidateDemoProfile } from '../data/candidateDemoProfiles.ts'
 import { toCsv } from './csv.ts'
-import type { TopsisByEvaluator } from './selectionWorkflow'
-import type { BordaResult, BordaStatus, Candidate } from '../types'
+import type { TopsisByEvaluator } from './selectionWorkflow.ts'
+import type { BordaResult, BordaStatus, Candidate } from '../types/index.ts'
 
 export const institution = [
-  'KEMENTERIAN PENDIDIKAN, KEBUDAYAAN, RISET, DAN TEKNOLOGI',
-  'UNIVERSITAS NUSANTARA CENDEKIA',
+  'KEMENTERIAN AGAMA REPUBLIK INDONESIA',
+  'UNIVERSITAS ISLAM NEGERI MAULANA MALIK IBRAHIM MALANG',
   'Biro Kemahasiswaan',
 ] as const
 
 export const reportTitle = 'BERITA ACARA HASIL KONSENSUS BORDA SELEKSI BEASISWA'
-export const reportNotice = 'SIMULASI AKADEMIK - UNTUK DEMONSTRASI'
+export const reportNotice = 'DOKUMEN KEPUTUSAN SELEKSI BEASISWA · SCHOLARDECISION'
 export const reportStatusLabels: Record<BordaStatus, string> = {
   lolos: 'Direkomendasikan',
   cadangan: 'Cadangan',
@@ -28,13 +27,12 @@ export function toReportRows(alternatives: readonly Candidate[], borda: BordaRes
   return (borda?.rankings ?? []).flatMap((ranking) => {
     const candidate = candidates.get(ranking.alternativeId)
     if (!candidate) return []
-    const profile = candidateDemoProfile(candidate)
     return [{
       code: candidate.id,
       rank: ranking.rank,
       name: candidate.name,
-      nim: profile.nim,
-      program: profile.program,
+      nim: candidate.nim ?? '-',
+      program: candidate.program ?? '-',
       ipk: candidate.referenceScores.C1,
       points: ranking.totalPoints,
       status: ranking.status,
@@ -58,7 +56,7 @@ export function reportCsv(rows: ReportRows, number: string, approved: boolean, t
   const records = rows.map(({ rank, code, name, nim, program, ipk, points, status }) => [
     rank, code, name, nim, program, ipk, points, reportStatusLabels[status],
     studentAffairs.get(code) ?? '', academic.get(code) ?? '', financial.get(code) ?? '',
-    number, approved ? 'Disahkan - Simulasi' : 'Draf - Simulasi',
+    number, approved ? 'Disahkan' : 'Draf',
   ])
   return toCsv([headings, ...records])
 }

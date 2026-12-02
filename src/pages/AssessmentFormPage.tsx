@@ -9,8 +9,7 @@ import { Table } from '../components/ui/Table'
 import { cn } from '../lib/cn'
 import { criterionLabels, formatScore } from '../lib/gdssFormat'
 import { useGDSS } from '../state/GDSSContext'
-import { useSelection } from '../state/SelectionContext'
-import type { CriterionDefinition, CriterionId, Evaluator } from '../types'
+import type { CompleteMatrix, CriterionDefinition, CriterionId, CriterionVector, Evaluator } from '../types'
 
 export type AssessmentDraft = {
   values: Record<string, Partial<Record<CriterionId, string>>>
@@ -34,50 +33,54 @@ function scoreValid(text: string, { id, min, max }: CriterionDefinition) {
 }
 
 export function AssessmentFormPage({ evaluator, draft, updateDraft, hasUnsavedWeights }: AssessmentFormPageProps) {
-  const { dataset: { alternatives, criteria }, sessions, weightValidation, setScore, lockEvaluation } = useGDSS()
-  const { track } = useSelection()
+  const { dataset: { alternatives, criteria }, sessions, weightValidation, saveScores, busy } = useGDSS()
   const session = sessions[evaluator.id]
   const locked = session.status === 'terkunci'
   const weightsValid = weightValidation[evaluator.id].valid
   const [confirming, setConfirming] = useState(false)
   const [message, setMessage] = useState('')
+  const [error, setError] = useState('')
   const matrix = alternatives.map((candidate) => {
     const cells = criteria.map((criterion) => {
-      const value = draft.values[candidate.id]?.[criterion.id] ?? String(session.scores[candidate.id][criterion.id])
+      const value = draft.values[candidate.id]?.[criterion.id] ?? String(session.scores[candidate.id]?.[criterion.id] ?? '')
       return { criterion, value, valid: scoreValid(value, criterion) }
     })
     return { candidate, cells }
   })
   const complete = matrix.filter(({ cells }) => cells.every(({ valid }) => valid)).length
   const allComplete = alternatives.length > 0 && complete === alternatives.length
-  const canLock = !locked && allComplete && weightsValid && !hasUnsavedWeights
+  const canLock = !locked && !busy && allComplete && weightsValid && !hasUnsavedWeights
   const hasEdits = alternatives.some(({ id }) => Object.keys(draft.values[id] ?? {}).length > 0)
 
   function editScore(candidateId: string, criterionId: CriterionId, value: string) {
     setMessage('')
+    setError('')
     updateDraft((previous) => {
       const row = { ...previous.values[candidateId], [criterionId]: value }
-      if (value === String(session.scores[candidateId][criterionId])) delete row[criterionId]
+      if (value === String(session.scores[candidateId]?.[criterionId] ?? '')) delete row[criterionId]
       return { ...previous, values: { ...previous.values, [candidateId]: row } }
     })
   }
 
-  function save(lock: boolean) {
-    if (locked || !allComplete || (lock && !canLock)) return
-    for (const { candidate, cells } of matrix) {
-      for (const { criterion, value } of cells) {
-        const score = Number(value)
-        if (score !== session.scores[candidate.id][criterion.id]) {
-          setScore(evaluator.id, candidate.id, criterion.id, score)
-        }
-      }
+  async function save(lock: boolean) {
+    if (locked || busy || !allComplete || (lock && !canLock)) return
+    setMessage('')
+    setError('')
+    const nextMatrix = Object.fromEntries(
+      matrix.map(({ candidate, cells }) => [
+        candidate.id,
+        Object.fromEntries(cells.map(({ criterion, value }) => [criterion.id, Number(value)])) as CriterionVector,
+      ]),
+    ) as CompleteMatrix
+
+    try {
+      await saveScores(nextMatrix, lock)
+      updateDraft(() => ({ values: {}, savedAt: new Date() }))
+      setConfirming(false)
+      setMessage(lock ? 'Penilaian berhasil dikunci di basis data.' : 'Draf penilaian telah disimpan ke basis data.')
+    } catch (cause) {
+      setError(cause instanceof Error ? cause.message : 'Penilaian gagal disimpan.')
     }
-    if (lock) lockEvaluation(evaluator.id)
-    else void track({ actor: evaluator.id, category: 'penilaian', action: 'Menyimpan draf penilaian',
-      detail: 'Matriks ' + alternatives.length + ' kandidat disimpan pada sesi ini.', status: 'Draf' })
-    updateDraft(() => ({ values: {}, savedAt: new Date() }))
-    setConfirming(false)
-    setMessage(lock ? 'Penilaian berhasil dikunci.' : 'Draf penilaian telah disimpan pada sesi ini.')
   }
 
   return (
@@ -98,7 +101,7 @@ export function AssessmentFormPage({ evaluator, draft, updateDraft, hasUnsavedWe
           <div>
             <h2 className="font-semibold text-navy-950">Integritas Penilaian</h2>
             <p className="mt-1 text-sm leading-relaxed text-slate-700">
-              {locked ? 'Sesi terkunci. Nilai dapat ditinjau dalam mode baca saja.' : 'Simpan draf untuk menerapkan nilai. Periksa semua kolom sebelum mengirim dan mengunci sesi.'}
+              {locked ? 'Sesi terkunci. Nilai dapat ditinjau dalam mode baca saja.' : 'Simpan draf untuk menerapkan nilai ke basis data. Periksa semua kolom sebelum mengirim dan mengunci sesi.'}
             </p>
           </div>
         </section>
@@ -136,7 +139,7 @@ export function AssessmentFormPage({ evaluator, draft, updateDraft, hasUnsavedWe
                       max={criterion.max}
                       step={criterion.id === 'C1' ? '0.01' : '1'}
                       value={value}
-                      readOnly={locked}
+                      readOnly={locked || busy}
                       aria-label={`${candidate.id} ${criterionLabels[criterion.id]}`}
                       aria-invalid={!valid}
                       aria-describedby={valid ? undefined : errorId}
@@ -154,13 +157,14 @@ export function AssessmentFormPage({ evaluator, draft, updateDraft, hasUnsavedWe
       <div className="space-y-3 rounded-xl border border-slate-200 bg-white p-4">
         {!allComplete && <p role="alert" className="text-sm text-orange-900">Periksa nilai yang kosong atau tidak sesuai rentang.</p>}
         {!locked && (hasUnsavedWeights || !weightsValid) && <p className="text-sm text-orange-900">Simpan bobot yang valid sebelum mengunci penilaian.</p>}
+        {error && <p role="alert" className="text-sm text-orange-900">{error}</p>}
         <div className="flex flex-wrap items-center justify-between gap-3">
           <p className="text-sm text-slate-600">
-            {hasEdits ? 'Ada perubahan nilai yang belum disimpan.' : draft.savedAt ? `Terakhir disimpan: ${dateFormat.format(draft.savedAt)}` : 'Belum disimpan pada sesi ini.'}
+            {hasEdits ? 'Ada perubahan nilai yang belum disimpan.' : draft.savedAt ? `Terakhir disimpan: ${dateFormat.format(draft.savedAt)}` : 'Belum ada perubahan baru pada sesi ini.'}
           </p>
           {!locked && (
             <div className="flex flex-wrap gap-2">
-              <Button variant="secondary" onClick={() => save(false)} disabled={!allComplete}><Save size={16} aria-hidden="true" /> Simpan Draf</Button>
+              <Button variant="secondary" onClick={() => void save(false)} disabled={!allComplete || busy}><Save size={16} aria-hidden="true" /> {busy ? 'Menyimpan...' : 'Simpan Draf'}</Button>
               <Button onClick={() => setConfirming(true)} disabled={!canLock} aria-haspopup="dialog"><LockKeyhole size={16} aria-hidden="true" /> Kirim &amp; Kunci Penilaian</Button>
             </div>
           )}
@@ -168,11 +172,12 @@ export function AssessmentFormPage({ evaluator, draft, updateDraft, hasUnsavedWe
         {message && <p role="status" className="text-sm font-medium text-teal-900">{message}</p>}
       </div>
 
-      <Modal open={confirming && !locked} onClose={() => setConfirming(false)} title="Konfirmasi Kunci Penilaian">
+      <Modal open={confirming && !locked} onClose={() => { if (!busy) setConfirming(false) }} title="Konfirmasi Kunci Penilaian">
         <p className="text-sm leading-relaxed text-slate-700">Nilai dan bobot {evaluator.name} akan terkunci untuk sesi ini. Periksa kembali sebelum melanjutkan.</p>
+        {error && <p role="alert" className="mt-2 text-sm text-orange-900">{error}</p>}
         <div className="mt-5 flex flex-wrap justify-end gap-2">
-          <Button variant="secondary" onClick={() => setConfirming(false)}>Batal</Button>
-          <Button onClick={() => save(true)} disabled={!canLock}><LockKeyhole size={16} aria-hidden="true" /> Kunci Penilaian</Button>
+          <Button variant="secondary" disabled={busy} onClick={() => setConfirming(false)}>Batal</Button>
+          <Button onClick={() => void save(true)} disabled={!canLock}><LockKeyhole size={16} aria-hidden="true" /> {busy ? 'Mengunci...' : 'Kunci Penilaian'}</Button>
         </div>
       </Modal>
     </div>

@@ -1,13 +1,19 @@
-import { candidateDemoProfile } from '../data/candidateDemoProfiles.ts'
-import { gdssDataset } from '../data/gdssDataset.ts'
 import { calculateBorda } from '../lib/borda.ts'
 import { calculateTOPSIS, checkWeights } from '../lib/topsis.ts'
 import { evaluatorIds } from '../types/index.ts'
 import type {
-  Candidate, CompleteMatrix, CriterionId, CriterionVector, EvaluatorId, TOPSISResult,
+  AssessmentStatus,
+  Candidate,
+  CompleteMatrix,
+  CriterionDefinition,
+  CriterionId,
+  CriterionVector,
+  EvaluatorId,
+  GDSSDataset,
+  TOPSISResult,
 } from '../types/index.ts'
 
-export type AssessmentStatus = 'draf' | 'terkunci'
+export type { AssessmentStatus }
 
 interface AssessmentSession {
   readonly status: AssessmentStatus
@@ -18,6 +24,7 @@ interface AssessmentSession {
 export type CandidateInput = { name: string; nim: string; program: string; referenceScores: CriterionVector }
 
 export interface GDSSState {
+  readonly criteria: readonly CriterionDefinition[]
   readonly alternatives: readonly Candidate[]
   readonly nextCandidateId: number
   readonly sessions: Readonly<Record<EvaluatorId, AssessmentSession>>
@@ -34,6 +41,16 @@ export type GDSSAction =
   | { type: 'set-quota'; quota: number }
   | { type: 'freeze-quota' }
 
+const defaultCriteria: readonly CriterionDefinition[] = [
+  { id: 'C1', name: 'IPK', direction: 'benefit', unit: 'skala 0-4', min: 0, max: 4, description: '' },
+  { id: 'C2', name: 'Penghasilan orang tua', direction: 'cost', unit: 'rupiah per bulan', min: 0, max: 100000000, description: '' },
+  { id: 'C3', name: 'Jumlah tanggungan', direction: 'benefit', unit: 'orang', min: 1, max: 20, description: '' },
+  { id: 'C4', name: 'Prestasi', direction: 'benefit', unit: 'skor 1-5', min: 1, max: 5, description: '' },
+  { id: 'C5', name: 'Semester aktif', direction: 'benefit', unit: 'semester', min: 1, max: 14, description: '' },
+]
+
+const emptyWeights: CriterionVector = { C1: 0.2, C2: 0.2, C3: 0.2, C4: 0.2, C5: 0.2 }
+
 function mapEvaluators<T>(value: (id: EvaluatorId) => T): Record<EvaluatorId, T> {
   return {
     kemahasiswaan: value('kemahasiswaan'),
@@ -42,21 +59,36 @@ function mapEvaluators<T>(value: (id: EvaluatorId) => T): Record<EvaluatorId, T>
   }
 }
 
-export function createGDSSState(): GDSSState {
+export function createGDSSState(dataset?: GDSSDataset): GDSSState {
+  if (!dataset) {
+    return {
+      criteria: defaultCriteria,
+      alternatives: [],
+      nextCandidateId: 1,
+      quota: 1,
+      quotaLocked: false,
+      sessions: mapEvaluators(() => ({
+        status: 'draf',
+        weights: emptyWeights,
+        scores: {},
+      })),
+    }
+  }
   return {
-    alternatives: gdssDataset.alternatives,
-    nextCandidateId: Math.max(...gdssDataset.alternatives.map(({ sourceId }) => sourceId)) + 1,
-    quota: gdssDataset.defaultQuota,
+    criteria: dataset.criteria,
+    alternatives: dataset.alternatives,
+    nextCandidateId: dataset.alternatives.length
+      ? Math.max(...dataset.alternatives.map(({ sourceId }) => sourceId)) + 1
+      : 1,
+    quota: dataset.defaultQuota,
     quotaLocked: false,
     sessions: mapEvaluators((id) => ({
       status: 'draf',
-      weights: gdssDataset.weights[id],
-      scores: gdssDataset.scores[id],
+      weights: dataset.weights[id],
+      scores: dataset.scores[id],
     })),
   }
 }
-
-const criteriaById = new Map(gdssDataset.criteria.map((criterion) => [criterion.id, criterion]))
 
 function matchesScorePrecision(id: CriterionId, score: number) {
   return id === 'C1'
@@ -64,13 +96,17 @@ function matchesScorePrecision(id: CriterionId, score: number) {
     : Number.isInteger(score)
 }
 
-export function candidateInputError(alternatives: readonly Candidate[], input: CandidateInput) {
+export function candidateInputError(
+  alternatives: readonly Candidate[],
+  input: CandidateInput,
+  criteria: readonly CriterionDefinition[] = defaultCriteria,
+) {
   const nim = input.nim.trim().toUpperCase()
   if (!input.name.trim() || !nim || !input.program.trim()) return 'Isi nama, NIM, dan program studi.'
-  if (alternatives.some((candidate) => candidateDemoProfile(candidate).nim.toUpperCase() === nim)) {
+  if (alternatives.some((candidate) => (candidate.nim ?? '').toUpperCase() === nim)) {
     return 'NIM tersebut sudah terdaftar.'
   }
-  for (const { id, name, min, max } of gdssDataset.criteria) {
+  for (const { id, name, min, max } of criteria) {
     const score = input.referenceScores[id]
     if (!Number.isFinite(score) || score < min || score > max || !matchesScorePrecision(id, score)) {
       return `${name} harus mengikuti rentang ${min} sampai ${max} dan ketelitian yang ditentukan.`
@@ -80,14 +116,15 @@ export function candidateInputError(alternatives: readonly Candidate[], input: C
 }
 
 export function gdssReducer(state: GDSSState, action: GDSSAction): GDSSState {
+  const criteriaById = new Map(state.criteria.map((criterion) => [criterion.id, criterion]))
   if (action.type === 'add-candidate') {
     const { input } = action
-    if (state.quotaLocked || candidateInputError(state.alternatives, input)) return state
+    if (state.quotaLocked || candidateInputError(state.alternatives, input, state.criteria)) return state
     const sourceId = state.nextCandidateId
     const candidate: Candidate = {
       id: `A${String(sourceId).padStart(2, '0')}`,
       sourceId,
-      periodId: gdssDataset.alternatives[0].periodId,
+      periodId: state.alternatives[0]?.periodId ?? 1,
       name: input.name.trim(),
       nim: input.nim.trim(),
       program: input.program.trim(),
@@ -99,7 +136,8 @@ export function gdssReducer(state: GDSSState, action: GDSSAction): GDSSState {
       nextCandidateId: sourceId + 1,
       quota: Math.max(1, state.quota),
       sessions: mapEvaluators((id) => ({
-        ...state.sessions[id], status: 'draf',
+        ...state.sessions[id],
+        status: 'draf',
         scores: { ...state.sessions[id].scores, [candidate.id]: candidate.referenceScores },
       })),
     }
@@ -184,7 +222,7 @@ export function deriveGDSS(state: GDSSState) {
     return calculateTOPSIS({
       evaluatorId,
       alternatives: state.alternatives,
-      criteria: gdssDataset.criteria,
+      criteria: state.criteria,
       weights,
       scores,
     })

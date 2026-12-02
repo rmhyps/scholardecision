@@ -4,34 +4,39 @@ import type { ChangeEvent, FormEvent } from 'react'
 import { Badge } from '../components/ui/Badge'
 import { Button } from '../components/ui/Button'
 import { EvaluationHeading, EvaluationPanel, fieldStyle } from '../components/ui/EvaluationUi'
-import { displayName } from '../data/demoAccounts'
 import { formatWIB } from '../lib/auditTrail'
 import { useSelection } from '../state/SelectionContext'
+import { displayName } from '../types'
 import type { Evaluator } from '../types'
 
 const emptyPasswords = { current: '', next: '', confirmation: '' }
 
 export function ProfilePage({ evaluator, onLogout }: { evaluator: Evaluator; onLogout: () => void }) {
-  const { profiles, lastLogin, updateProfile, updatePassword } = useSelection()
-  const profile = profiles[evaluator.id]
+  const { profiles, lastLogin, updateProfile, updatePassword, busy } = useSelection()
+  const profile = profiles?.[evaluator.id]
   const [draft, setDraft] = useState({
-    name: profile.name, email: profile.email, telephone: profile.telephone, photo: profile.photo,
+    name: profile?.name ?? '',
+    email: profile?.email ?? '',
+    telephone: profile?.telephone ?? '',
+    photo: profile?.photo ?? null,
   })
   const [passwords, setPasswords] = useState(emptyPasswords)
   const [profileNote, setProfileNote] = useState('')
   const [profileError, setProfileError] = useState('')
   const [passwordNote, setPasswordNote] = useState('')
   const [passwordError, setPasswordError] = useState('')
-  const [busy, setBusy] = useState(false)
   const [readingPhoto, setReadingPhoto] = useState(false)
 
-  function saveProfile(event: FormEvent<HTMLFormElement>) {
+  if (!profile) return null
+
+  async function saveProfile(event: FormEvent<HTMLFormElement>) {
     event.preventDefault()
+    if (busy) return
     setProfileNote('')
     setProfileError('')
     try {
-      updateProfile(evaluator.id, draft)
-      setProfileNote('Perubahan profil telah disimpan.')
+      await updateProfile(draft)
+      setProfileNote('Perubahan profil telah disimpan ke basis data.')
     } catch (cause) {
       setProfileError(cause instanceof Error ? cause.message : 'Profil gagal disimpan.')
     }
@@ -68,20 +73,19 @@ export function ProfilePage({ evaluator, onLogout }: { evaluator: Evaluator; onL
       setPasswordError('Konfirmasi kata sandi belum cocok.')
       return
     }
-    setBusy(true)
     try {
-      await updatePassword(evaluator.id, passwords.current, passwords.next)
+      await updatePassword(passwords.current, passwords.next)
       setPasswords(emptyPasswords)
-      setPasswordNote('Kata sandi demo telah diperbarui.')
+      setPasswordNote('Kata sandi telah diperbarui di basis data.')
     } catch (cause) {
       setPasswordError(cause instanceof Error ? cause.message : 'Kata sandi gagal diperbarui.')
-    } finally { setBusy(false) }
+    }
   }
 
   return (
     <div className="space-y-5">
-      <EvaluationHeading title="Profil & Pengaturan Akun" description="Kelola identitas, kontak, dan kata sandi akun demo penilai aktif.">
-        <Badge tone="active"><BadgeCheck size={15} aria-hidden="true" /> Akun Demo Terverifikasi</Badge>
+      <EvaluationHeading title="Profil & Pengaturan Akun" description="Kelola identitas, kontak, dan kata sandi akun penilai aktif.">
+        <Badge tone="active"><BadgeCheck size={15} aria-hidden="true" /> Akun Terverifikasi</Badge>
       </EvaluationHeading>
       <div className="grid gap-4 xl:grid-cols-[minmax(16rem,1fr)_minmax(0,2fr)] xl:items-start">
         <section aria-label="Identitas penilai" className="min-w-0 overflow-hidden rounded-xl border border-slate-200 bg-white">
@@ -103,8 +107,8 @@ export function ProfilePage({ evaluator, onLogout }: { evaluator: Evaluator; onL
         </section>
 
         <div className="space-y-4">
-          <EvaluationPanel title="Pengaturan Profil" description="Gunakan informasi simulasi. Foto disimpan pada sesi browser ini.">
-            <form className="space-y-3" onSubmit={saveProfile}>
+          <EvaluationPanel title="Pengaturan Profil" description="Perbarui data kontak dan foto profil penilai.">
+            <form className="space-y-3" onSubmit={(e) => void saveProfile(e)}>
               <label className="grid gap-1 text-sm font-medium">Nama Lengkap<input className={fieldStyle} required maxLength={100} value={draft.name} onChange={(event) => setDraft({ ...draft, name: event.target.value })} /></label>
               <div className="grid gap-3 sm:grid-cols-2">
                 <label className="grid gap-1 text-sm font-medium">Email Institusi<input className={fieldStyle} type="email" required maxLength={100} value={draft.email} onChange={(event) => setDraft({ ...draft, email: event.target.value })} /></label>
@@ -116,12 +120,12 @@ export function ProfilePage({ evaluator, onLogout }: { evaluator: Evaluator; onL
               </label>
               {profileError && <p role="alert" className="text-sm text-orange-900">{profileError}</p>}
               {profileNote && <p role="status" className="text-sm text-teal-900">{profileNote}</p>}
-              <div className="flex justify-end"><Button type="submit" disabled={readingPhoto}><Save size={16} aria-hidden="true" /> Simpan Perubahan</Button></div>
+              <div className="flex justify-end"><Button type="submit" disabled={readingPhoto || busy}><Save size={16} aria-hidden="true" /> {busy ? 'Menyimpan...' : 'Simpan Perubahan'}</Button></div>
             </form>
           </EvaluationPanel>
 
           <EvaluationPanel title="Ganti Password" description="Kata sandi baru harus memuat minimal delapan karakter, huruf, dan angka.">
-            <form className="space-y-3" onSubmit={changePassword}>
+            <form className="space-y-3" onSubmit={(e) => void changePassword(e)}>
               <label className="grid gap-1 text-sm font-medium">Password Saat Ini<input className={fieldStyle} type="password" autoComplete="current-password" required maxLength={256} value={passwords.current} onChange={(event) => setPasswords({ ...passwords, current: event.target.value })} /></label>
               <div className="grid gap-3 sm:grid-cols-2">
                 <label className="grid gap-1 text-sm font-medium">Password Baru<input className={fieldStyle} type="password" autoComplete="new-password" required minLength={8} maxLength={256} value={passwords.next} onChange={(event) => setPasswords({ ...passwords, next: event.target.value })} /></label>

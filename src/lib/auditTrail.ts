@@ -1,6 +1,7 @@
-import { sha256 } from './demoCrypto.ts'
 import { toCsv } from './csv.ts'
-import type { EvaluatorId } from '../types'
+import type { AuditEvent, AuditRecord } from '../types/index.ts'
+
+export type { AuditEvent, AuditRecord, AuditStatus } from '../types/index.ts'
 
 export const auditCategories = {
   kandidat: 'Data Mahasiswa',
@@ -13,23 +14,21 @@ export const auditCategories = {
   pengesahan: 'Pengesahan',
 } as const
 
-export type AuditStatus = 'Draf' | 'Terkunci' | 'Tervalidasi' | 'Perlu Tindakan'
-
-export interface AuditEvent {
-  actor: EvaluatorId | 'sistem'
-  category: keyof typeof auditCategories
-  action: string
-  detail: string
-  status: AuditStatus
-}
-
 type AuditPayload = AuditEvent & {
   sequence: number
   recordedAt: string
   previousHash: string | null
 }
 
-export type AuditRecord = Readonly<AuditPayload & { hash: string }>
+const encoder = new TextEncoder()
+
+async function sha256Hex(value: string) {
+  if (!globalThis.crypto?.subtle) {
+    throw new Error('Gunakan localhost atau HTTPS untuk verifikasi kriptografi.')
+  }
+  const buffer = await globalThis.crypto.subtle.digest('SHA-256', encoder.encode(value))
+  return Array.from(new Uint8Array(buffer), (byte) => byte.toString(16).padStart(2, '0')).join('')
+}
 
 export async function createAuditRecord(event: AuditEvent, recordedAt: string, previous: AuditRecord | undefined) {
   const payload: AuditPayload = {
@@ -38,14 +37,14 @@ export async function createAuditRecord(event: AuditEvent, recordedAt: string, p
     ...event,
     previousHash: previous?.hash ?? null,
   }
-  return { ...payload, hash: await sha256(JSON.stringify(payload)) }
+  return { ...payload, hash: await sha256Hex(JSON.stringify(payload)) }
 }
 
 export async function verifyAuditChain(records: readonly AuditRecord[]) {
   let previousHash: string | null = null
   for (const [index, record] of records.entries()) {
     const { hash, ...payload } = record
-    if (payload.sequence !== index + 1 || payload.previousHash !== previousHash || hash !== await sha256(JSON.stringify(payload))) {
+    if (payload.sequence !== index + 1 || payload.previousHash !== previousHash || hash !== await sha256Hex(JSON.stringify(payload))) {
       return false
     }
     previousHash = hash
@@ -69,16 +68,15 @@ export function dayWIB(iso: string) {
   return ['year', 'month', 'day'].map((kind) => parts.find((part) => part.type === kind)?.value).join('-')
 }
 
-export function auditCsv(records: readonly AuditRecord[], actorName: (actor: AuditRecord['actor']) => string) {
-  return toCsv([
-    ['Waktu (WIB)', 'Aktor', 'Kategori', 'Aksi', 'Detail', 'Status', 'SHA-256'],
-    ...records.map((record) => [
-      formatWIB(record.recordedAt), actorName(record.actor), auditCategories[record.category],
-      record.action, record.detail, record.status, record.hash,
-    ]),
-  ])
+export function shortHash(hash: string) {
+  return hash.slice(0, 10) + '...' + hash.slice(-6)
 }
 
-export function shortHash(hash: string) {
-  return hash.slice(0, 8) + '...' + hash.slice(-4)
+export function auditCsv(records: readonly AuditRecord[], actorLabel: (actor: AuditRecord['actor']) => string) {
+  const headings = ['Urutan', 'Waktu (WIB)', 'Pengguna / Peran', 'Kategori', 'Aksi', 'Detail Transaksi', 'Status', 'Hash Sebelumnya', 'Hash SHA-256']
+  const rows = records.map((record) => [
+    record.sequence, formatWIB(record.recordedAt), actorLabel(record.actor), auditCategories[record.category],
+    record.action, record.detail, record.status, record.previousHash ?? '', record.hash,
+  ])
+  return toCsv([headings, ...rows])
 }

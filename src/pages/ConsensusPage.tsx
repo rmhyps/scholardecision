@@ -1,4 +1,5 @@
 import { Award, Medal, UsersRound } from 'lucide-react'
+import { useState } from 'react'
 import { RankingBars } from '../components/charts/EvaluationCharts'
 import { Badge } from '../components/ui/Badge'
 import { EvaluationHeading, EvaluationPanel, fieldStyle } from '../components/ui/EvaluationUi'
@@ -25,27 +26,38 @@ function QuotaBadge({ status }: { status: BordaStatus }) {
 export function ConsensusPage({ evaluator }: { evaluator: Evaluator }) {
   const { dataset: { alternatives }, topsis, borda, quota, quotaLocked, allLocked } = useGDSS()
   const { busy, changeQuota } = useSelection()
+  const [error, setError] = useState('')
   const names = new Map(alternatives.map(({ id, name }) => [id, name]))
   const ranksByEvaluator = new Map(evaluators.map(({ id }) => [
     id,
     new Map(topsis[id]?.rankings.map(({ alternativeId, rank }) => [alternativeId, rank])),
   ]))
   const highest = borda?.rankings[0]?.totalPoints
-  const maximum = (alternatives.length - 1) * evaluators.length
+  const maximum = Math.max(0, (alternatives.length - 1) * evaluators.length)
+
+  async function handleQuotaChange(next: number) {
+    setError('')
+    try {
+      await changeQuota(next)
+    } catch (cause) {
+      setError(cause instanceof Error ? cause.message : 'Kuota gagal diperbarui.')
+    }
+  }
 
   return (
     <div className="space-y-5">
       <EvaluationHeading title="Hasil Konsensus Borda" description="Bandingkan penilaian ketiga evaluator dan lihat rekomendasi berdasarkan kuota.">
         <label className="grid gap-1 rounded-xl border border-slate-200 bg-white p-3 text-sm font-medium">
           <span className="flex items-center gap-2"><Award size={18} className="text-teal-800" aria-hidden="true" /> Kuota Penerima</span>
-          <select className={fieldStyle} value={quota} disabled={evaluator.id !== coordinator || quotaLocked || busy || !alternatives.length} onChange={(event) => changeQuota(evaluator.id, Number(event.target.value))}>
+          <select className={fieldStyle} value={quota} disabled={evaluator.id !== coordinator || quotaLocked || busy || !alternatives.length} onChange={(event) => void handleQuotaChange(Number(event.target.value))}>
             {!alternatives.length && <option value={0}>Belum ada kandidat</option>}
             {alternatives.map(({ id }, index) => <option key={id} value={index + 1}>{index + 1} mahasiswa</option>)}
           </select>
         </label>
       </EvaluationHeading>
+      {error && <p role="alert" className="text-sm text-orange-900">{error}</p>}
       <dl className="grid gap-3 sm:grid-cols-3">
-        <MetricCard label="Total Kandidat" value={alternatives.length} icon={UsersRound} detail="Alternatif dalam periode simulasi" />
+        <MetricCard label="Total Kandidat" value={alternatives.length} icon={UsersRound} detail="Alternatif dalam periode aktif" />
         <MetricCard label="Skor Borda Tertinggi" value={highest === undefined ? '-' : formatScore(highest)} icon={Medal} detail="Poin gabungan" tone="navy" />
         <MetricCard label="Jumlah Penilai (DM)" value={evaluators.length} icon={Award} detail={allLocked ? 'Semua sesi terkunci' : 'Ada sesi yang masih draf'} />
       </dl>

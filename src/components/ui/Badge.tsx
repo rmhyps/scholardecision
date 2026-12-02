@@ -4,7 +4,7 @@ import { cn } from '../../lib/cn'
 const tones = {
   active: 'bg-teal-100 text-teal-900',
   neutral: 'bg-slate-100 text-slate-700',
-  info: 'bg-blue-100 text-navy-950',
+  info: 'bg-slate-200 text-navy-950',
   warning: 'bg-orange-100 text-orange-950',
 }
 

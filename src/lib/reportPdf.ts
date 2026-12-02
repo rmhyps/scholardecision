@@ -86,7 +86,7 @@ export function exportReportPdf(decision: FinalDecision, rows: ReportRows) {
     const signature = signatures.find(({ evaluatorId }) => evaluatorId === signer.id)
     paragraph(signer.role + ': ' + signer.name + ' | ECDSA P-256: ' + (signature ? shortHash(signature.signature) : '-'), 1)
   }
-  paragraph('Stempel rektorat simulasi | SHA-256 data keputusan:', 1)
+  paragraph('Pengesahan digital | SHA-256 data keputusan:', 1)
   paragraph(hash, 1)
   paragraph('Payload dan kunci publik tersedia pada unduhan bukti digital ScholarDecision.', 0)
 

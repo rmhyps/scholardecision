@@ -31,10 +31,11 @@ function toHundredths(value: string) {
 }
 
 export function WeightsPage({ evaluator, draft, updateDraft }: WeightsPageProps) {
-  const { dataset, sessions, setWeights } = useGDSS()
+  const { dataset, sessions, setWeights, busy } = useGDSS()
   const session = sessions[evaluator.id]
   const locked = session.status === 'terkunci'
   const [message, setMessage] = useState('')
+  const [error, setError] = useState('')
   const fields = dataset.criteria.map((criterion) => {
     const text = draft[criterion.id] ?? percentageText(session.weights[criterion.id])
     return { criterion, text, hundredths: toHundredths(text) }
@@ -43,9 +44,11 @@ export function WeightsPage({ evaluator, draft, updateDraft }: WeightsPageProps)
   const hasInvalidInput = fields.some(({ hundredths }) => hundredths === null)
   const valid = !hasInvalidInput && total === 10000
   const weights = Object.fromEntries(fields.map(({ criterion, hundredths }) => [criterion.id, (hundredths ?? 0) / 10000])) as CriterionVector
+  const hasDraft = Object.keys(draft).length > 0
 
   function editWeight(id: CriterionId, value: string) {
     setMessage('')
+    setError('')
     updateDraft((previous) => {
       const next = { ...previous, [id]: value }
       if (value === percentageText(session.weights[id])) delete next[id]
@@ -53,25 +56,31 @@ export function WeightsPage({ evaluator, draft, updateDraft }: WeightsPageProps)
     })
   }
 
-  function save(event: FormEvent<HTMLFormElement>) {
+  async function save(event: FormEvent<HTMLFormElement>) {
     event.preventDefault()
-    if (!valid || locked) return
-    setWeights(evaluator.id, weights)
-    updateDraft(() => ({}))
-    setMessage('Bobot penilai telah disimpan.')
+    if (!valid || locked || busy) return
+    setMessage('')
+    setError('')
+    try {
+      await setWeights(weights)
+      updateDraft(() => ({}))
+      setMessage('Bobot penilai telah disimpan ke basis data.')
+    } catch (cause) {
+      setError(cause instanceof Error ? cause.message : 'Bobot gagal disimpan.')
+    }
   }
 
-  function reset() {
-    if (locked) return
-    setWeights(evaluator.id, dataset.weights[evaluator.id])
+  function resetDraft() {
+    if (locked || busy) return
     updateDraft(() => ({}))
-    setMessage('Bobot bawaan telah dipulihkan.')
+    setError('')
+    setMessage('Perubahan draf dibatalkan.')
   }
 
   return (
     <div className="space-y-5">
       <div className="grid gap-4 xl:grid-cols-[minmax(0,2fr)_minmax(15rem,1fr)]">
-        <EvaluationHeading title="Pengaturan Bobot Kriteria" description="Atur proporsi kelima kriteria. Perubahan diterapkan ketika Anda menyimpan bobot.">
+        <EvaluationHeading title="Pengaturan Bobot Kriteria" description="Atur proporsi kelima kriteria. Perubahan disimpan ke basis data saat Anda menekan Simpan Bobot.">
           <Badge tone="info">Penilai: {evaluator.name}</Badge>
         </EvaluationHeading>
         <EvaluationPanel title="Total Bobot" action={<span role="status"><Badge tone={valid ? 'active' : 'warning'}>{valid ? 'Valid (100%)' : 'Belum valid'}</Badge></span>}>
@@ -86,7 +95,7 @@ export function WeightsPage({ evaluator, draft, updateDraft }: WeightsPageProps)
 
       <div className="grid gap-4 xl:grid-cols-[minmax(0,2fr)_minmax(15rem,1fr)] xl:items-start">
         <EvaluationPanel title="Distribusi Bobot" description="Rentang 0% sampai 100% per kriteria.">
-          <form noValidate onSubmit={save} className="space-y-3">
+          <form noValidate onSubmit={(e) => void save(e)} className="space-y-3">
             {locked && <p className="flex items-center gap-2 rounded-lg bg-teal-50 p-3 text-sm text-teal-900"><LockKeyhole size={16} aria-hidden="true" /> Bobot terkunci bersama sesi penilaian.</p>}
             {fields.map(({ criterion, text, hundredths }) => (
               <div key={criterion.id} className="rounded-lg bg-blue-50 p-3">
@@ -106,7 +115,7 @@ export function WeightsPage({ evaluator, draft, updateDraft }: WeightsPageProps)
                       max="100"
                       step="0.01"
                       value={text}
-                      disabled={locked}
+                      disabled={locked || busy}
                       className={`${fieldStyle} w-24 text-right tabular-nums aria-[invalid=true]:border-orange-700`}
                       onChange={(event) => editWeight(criterion.id, event.target.value)}
                     />
@@ -120,7 +129,7 @@ export function WeightsPage({ evaluator, draft, updateDraft }: WeightsPageProps)
                   max="100"
                   step="0.01"
                   value={(hundredths ?? 0) / 100}
-                  disabled={locked}
+                  disabled={locked || busy}
                   className="mt-2 h-11 w-full cursor-pointer accent-teal-700 disabled:cursor-not-allowed"
                   onChange={(event) => editWeight(criterion.id, event.target.value)}
                 />
@@ -128,9 +137,10 @@ export function WeightsPage({ evaluator, draft, updateDraft }: WeightsPageProps)
               </div>
             ))}
             {!valid && <p className="text-sm font-medium text-orange-900">{hasInvalidInput ? 'Periksa nilai pada kolom bobot.' : 'Total bobot harus tepat 100% sebelum disimpan.'}</p>}
+            {error && <p role="alert" className="text-sm font-medium text-orange-900">{error}</p>}
             <div className="flex flex-wrap justify-end gap-2 pt-2">
-              <Button variant="secondary" onClick={reset} disabled={locked}><RotateCcw size={16} aria-hidden="true" /> Reset Default</Button>
-              <Button type="submit" disabled={!valid || locked}><Save size={16} aria-hidden="true" /> Simpan Bobot</Button>
+              <Button variant="secondary" onClick={resetDraft} disabled={locked || busy || !hasDraft}><RotateCcw size={16} aria-hidden="true" /> Batalkan Perubahan</Button>
+              <Button type="submit" disabled={!valid || locked || busy}><Save size={16} aria-hidden="true" /> {busy ? 'Menyimpan...' : 'Simpan Bobot'}</Button>
             </div>
             {message && <p role="status" className="text-sm font-medium text-teal-900">{message}</p>}
           </form>

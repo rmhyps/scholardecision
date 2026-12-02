@@ -55,7 +55,7 @@ export function CriteriaPage({ evaluator }: { evaluator: Evaluator }) {
         <EvaluationPanel title="Atribut Benefit" className="bg-blue-50">
           <p className="flex gap-2 text-sm leading-relaxed text-slate-700">
             <TrendingUp size={18} className="shrink-0 text-teal-800" aria-hidden="true" />
-            Nilai lebih tinggi diprioritaskan. Ini berlaku untuk IPK, tanggungan, prestasi, dan semester pada simulasi.
+            Nilai lebih tinggi diprioritaskan. Ini berlaku untuk IPK, tanggungan, prestasi, dan semester.
           </p>
         </EvaluationPanel>
         <EvaluationPanel title="Atribut Cost" className="bg-blue-50">

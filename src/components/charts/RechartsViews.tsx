@@ -5,8 +5,8 @@ import { criterionLabels, formatPrecision, formatScore, formatWeight } from '../
 import type { CriterionDefinition, CriterionVector } from '../../types'
 import type { ChartBar } from './EvaluationCharts'
 
-const criterionColors = ['#102847', '#b45309', '#08745e', '#465f86', '#0e7490']
-const barColors = { highlight: '#08745e', reserve: '#55749c', pending: '#b45309' }
+const criterionColors = ['#102847', '#08745e', '#cbd5e1', '#475569', '#94a3b8']
+const barColors = { highlight: '#08745e', reserve: '#475569', pending: '#b45309' }
 
 export function WeightDonutView({ criteria, weights }: { criteria: readonly CriterionDefinition[]; weights: CriterionVector }) {
   const slices = criteria.map(({ id }, index) => ({
@@ -20,7 +20,7 @@ export function WeightDonutView({ criteria, weights }: { criteria: readonly Crit
         <div className="relative h-48 w-full">
           <ResponsiveContainer width="100%" height="100%" minWidth={0} initialDimension={{ width: 220, height: 192 }}>
             <PieChart accessibilityLayer>
-              <Pie data={slices} dataKey="weight" nameKey="name" innerRadius="64%" outerRadius="87%" isAnimationActive={false} />
+              <Pie data={slices} dataKey="weight" nameKey="name" innerRadius="64%" outerRadius="87%" stroke="#ffffff" strokeWidth={2} isAnimationActive={false} />
               <Tooltip formatter={(value) => formatWeight(Number(value))} />
             </PieChart>
           </ResponsiveContainer>

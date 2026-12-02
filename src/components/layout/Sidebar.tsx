@@ -1,9 +1,9 @@
-import { GraduationCap } from 'lucide-react'
 import { coordinator } from '../../lib/selectionWorkflow'
 import type { EvaluatorId } from '../../types'
 import { cn } from '../../lib/cn'
 import { navigationGroups, pages } from '../../pages'
 import type { PageId } from '../../pages'
+import { BrandMark } from '../ui/BrandMark'
 
 interface SidebarProps {
   activePage: PageId
@@ -17,7 +17,7 @@ export function Sidebar({ activePage, evaluatorId, onNavigate, onLogout }: Sideb
     <div className="flex min-h-0 flex-1 flex-col">
       <div className="flex items-center gap-3 border-b border-white/15 px-5 py-5 lg:py-6">
         <span className="grid size-10 shrink-0 place-items-center rounded-lg bg-teal-100 text-teal-900">
-          <GraduationCap size={23} aria-hidden="true" />
+          <BrandMark size={22} />
         </span>
         <div className="min-w-0">
           <p className="font-semibold leading-tight text-white">ScholarDecision</p>
@@ -48,7 +48,7 @@ export function Sidebar({ activePage, evaluatorId, onNavigate, onLogout }: Sideb
                           : 'text-slate-200 hover:bg-navy-800 hover:text-white',
                       )}
                     >
-                      <Icon size={17} aria-hidden="true" className={cn('shrink-0', isActive && 'text-teal-300')} />
+                      <Icon size={17} strokeWidth={1.75} aria-hidden="true" className={cn('shrink-0', isActive && 'text-teal-300')} />
                       {title}
                     </button>
                   </li>
