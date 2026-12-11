@@ -6,9 +6,9 @@ import { Badge } from '../components/ui/Badge'
 import { EvaluationHeading, EvaluatorRoleBanner, EvaluationPanel } from '../components/ui/EvaluationUi'
 import { Table } from '../components/ui/Table'
 import { cn } from '../lib/cn'
-import { criterionLabels, formatPrecision, formatScore } from '../lib/gdssFormat'
+import { criterionLabels, formatIDR, formatIPK, formatPrecision, formatScore, formatWeight } from '../lib/gdssFormat'
 import { useGDSS } from '../state/GDSSContext'
-import type { Candidate, CriterionDefinition, Evaluator, TOPSISResult } from '../types'
+import type { Candidate, CriterionDefinition, CriterionId, CriterionVector, Evaluator, Matrix, TOPSISResult } from '../types'
 
 const tabLabels = ['Matriks Ternormalisasi (R)', 'Matriks Terbobot (Y)', 'Solusi Ideal (A+ dan A-)', 'Jarak Solusi (D+ dan D-)'] as const
 
@@ -110,10 +110,143 @@ function TopsisDetails({ result, criteria, alternatives }: {
   )
 }
 
+function formatRawScore(id: CriterionId, value: number | undefined) {
+  if (value === undefined) return '-'
+  if (id === 'C1') return formatIPK(value)
+  if (id === 'C2') return formatIDR(value)
+  return formatScore(value)
+}
+
+function TopQuotaBreakdown({ result, criteria, alternatives, scores, weights, quota }: {
+  result: TOPSISResult
+  criteria: readonly CriterionDefinition[]
+  alternatives: readonly Candidate[]
+  scores: Matrix
+  weights: CriterionVector
+  quota: number
+}) {
+  const [selectedIndex, setSelectedIndex] = useState(0)
+  const tabId = useId()
+  const topCount = Math.min(Math.max(quota, 0), result.rankings.length)
+  const topEntries = result.rankings.slice(0, topCount)
+  if (topEntries.length === 0) return null
+
+  const safeIndex = Math.min(selectedIndex, topEntries.length - 1)
+  const active = topEntries[safeIndex]
+  const names = new Map(alternatives.map(({ id, name }) => [id, name]))
+  const candidateScores = scores[active.alternativeId]
+  const candidateR = result.normalized[active.alternativeId]
+  const candidateY = result.weighted[active.alternativeId]
+  const rows = criteria.map((criterion) => {
+    const y = candidateY[criterion.id]
+    const idealPos = result.idealPositive[criterion.id]
+    const idealNeg = result.idealNegative[criterion.id]
+    const diffPosSq = (y - idealPos) ** 2
+    const diffNegSq = (y - idealNeg) ** 2
+    return { criterion, raw: candidateScores?.[criterion.id], r: candidateR[criterion.id], w: weights[criterion.id], y, idealPos, idealNeg, diffPosSq, diffNegSq }
+  })
+  const sumSqPos = rows.reduce((sum, { diffPosSq }) => sum + diffPosSq, 0)
+  const sumSqNeg = rows.reduce((sum, { diffNegSq }) => sum + diffNegSq, 0)
+  const distanceSum = active.distancePositive + active.distanceNegative
+
+  return (
+    <EvaluationPanel
+      title={`Detail Perhitungan ${topEntries.length} Nilai Tertinggi (Sesuai Kuota)`}
+      description={`Rincian langkah perhitungan TOPSIS untuk ${topEntries.length} peringkat teratas sesuai kuota periode aktif (${quota} kandidat).`}
+      action={<Badge tone="active">Top {topEntries.length} Kuota</Badge>}
+    >
+      <div role="tablist" aria-label="Kandidat teratas sesuai kuota" className="mb-4 flex flex-wrap gap-2">
+        {topEntries.map((entry, index) => (
+          <button
+            key={entry.alternativeId}
+            id={`${tabId}-candidate-${index}`}
+            type="button"
+            role="tab"
+            aria-selected={safeIndex === index}
+            aria-controls={`${tabId}-candidate-panel`}
+            onClick={() => setSelectedIndex(index)}
+            className={cn(
+              'min-h-11 rounded-lg px-3 py-2 text-left text-sm font-semibold',
+              safeIndex === index ? 'bg-navy-950 text-white focus-visible:outline-teal-600' : 'bg-blue-50 text-navy-950 hover:bg-blue-100',
+            )}
+          >
+            #{formatScore(entry.rank)} {entry.alternativeId} — {names.get(entry.alternativeId)}
+          </button>
+        ))}
+      </div>
+
+      <div role="tabpanel" id={`${tabId}-candidate-panel`} aria-labelledby={`${tabId}-candidate-${safeIndex}`} className="space-y-4">
+        <div className="flex flex-wrap items-center gap-2 rounded-lg bg-slate-50 px-3 py-2 text-sm">
+          <Badge tone="active">Peringkat #{formatScore(active.rank)}</Badge>
+          <span className="font-semibold text-navy-950">{active.alternativeId} — {names.get(active.alternativeId)}</span>
+          <span className="text-slate-600">•</span>
+          <span className="tabular-nums text-slate-700">Nilai Preferensi (Vi): <strong className="text-navy-950">{formatPrecision(active.preference)}</strong></span>
+        </div>
+
+        <Table caption={`Rincian perhitungan TOPSIS ${active.alternativeId}`} className="min-w-[54rem] tabular-nums">
+          <thead>
+            <tr>
+              <th scope="col">Kriteria</th>
+              <th scope="col">Nilai Awal (X)</th>
+              <th scope="col">Norm (√ΣX²)</th>
+              <th scope="col">R = X / Norm</th>
+              <th scope="col">Bobot (W)</th>
+              <th scope="col">Y = W × R</th>
+              <th scope="col">A+</th>
+              <th scope="col">A-</th>
+              <th scope="col">(Y - A+)²</th>
+              <th scope="col">(Y - A-)²</th>
+            </tr>
+          </thead>
+          <tbody>
+            {rows.map(({ criterion, raw, r, w, y, idealPos, idealNeg, diffPosSq, diffNegSq }) => (
+              <tr key={criterion.id} className="even:bg-slate-50">
+                <th scope="row">{criterion.id} {criterionLabels[criterion.id]}</th>
+                <td>{formatRawScore(criterion.id, raw)}</td>
+                <td>{formatPrecision(result.norms[criterion.id])}</td>
+                <td>{formatPrecision(r)}</td>
+                <td>{formatWeight(w)}</td>
+                <td>{formatPrecision(y)}</td>
+                <td>{formatPrecision(idealPos)}</td>
+                <td>{formatPrecision(idealNeg)}</td>
+                <td>{formatPrecision(diffPosSq)}</td>
+                <td>{formatPrecision(diffNegSq)}</td>
+              </tr>
+            ))}
+          </tbody>
+        </Table>
+
+        <div className="grid gap-3 md:grid-cols-3 tabular-nums">
+          <div className="rounded-xl border border-slate-200 bg-slate-50 p-3 text-xs">
+            <p className="font-semibold text-navy-950">Jarak Solusi Positif (D+)</p>
+            <p className="mt-1 text-slate-700">D+ = √Σ(Yij - Aj+)²</p>
+            <p className="mt-1 text-slate-700">= √({formatPrecision(sumSqPos)})</p>
+            <p className="mt-1 text-sm font-semibold text-navy-950">= {formatPrecision(active.distancePositive)}</p>
+          </div>
+          <div className="rounded-xl border border-slate-200 bg-slate-50 p-3 text-xs">
+            <p className="font-semibold text-navy-950">Jarak Solusi Negatif (D-)</p>
+            <p className="mt-1 text-slate-700">D- = √Σ(Yij - Aj-)²</p>
+            <p className="mt-1 text-slate-700">= √({formatPrecision(sumSqNeg)})</p>
+            <p className="mt-1 text-sm font-semibold text-navy-950">= {formatPrecision(active.distanceNegative)}</p>
+          </div>
+          <div className="rounded-xl border border-teal-200 bg-teal-50 p-3 text-xs">
+            <p className="font-semibold text-teal-950">Nilai Preferensi Akhir (Vi)</p>
+            <p className="mt-1 text-teal-900">Vi = D- / (D+ + D-)</p>
+            <p className="mt-1 text-teal-900">= {formatPrecision(active.distanceNegative)} / ({formatPrecision(active.distancePositive)} + {formatPrecision(active.distanceNegative)})</p>
+            <p className="mt-1 text-teal-900">= {formatPrecision(active.distanceNegative)} / {formatPrecision(distanceSum)}</p>
+            <p className="mt-1 text-sm font-semibold text-teal-950">= {formatPrecision(active.preference)}</p>
+          </div>
+        </div>
+      </div>
+    </EvaluationPanel>
+  )
+}
+
 export function TopsisResultsPage({ evaluator }: { evaluator: Evaluator }) {
-  const { dataset: { alternatives, criteria }, sessions, topsis } = useGDSS()
+  const { dataset: { alternatives, criteria }, sessions, topsis, quota } = useGDSS()
+  const session = sessions[evaluator.id]
   const result = topsis[evaluator.id]
-  const locked = sessions[evaluator.id].status === 'terkunci'
+  const locked = session.status === 'terkunci'
   const names = new Map(alternatives.map(({ id, name }) => [id, name]))
   const highest = result?.rankings[0]?.preference
 
@@ -163,6 +296,14 @@ export function TopsisResultsPage({ evaluator }: { evaluator: Evaluator }) {
               />
             </EvaluationPanel>
           </div>
+          <TopQuotaBreakdown
+            result={result}
+            criteria={criteria}
+            alternatives={alternatives}
+            scores={session.scores}
+            weights={session.weights}
+            quota={quota}
+          />
           <TopsisDetails result={result} criteria={criteria} alternatives={alternatives} />
         </>
       )}

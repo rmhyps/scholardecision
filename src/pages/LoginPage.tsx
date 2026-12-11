@@ -14,6 +14,12 @@ const roleCards = [
   { title: 'Pengelola Beasiswa', description: 'Kelayakan & berkas', icon: ShieldCheck },
 ]
 
+const quickAccounts = [
+  { id: 'kemahasiswaan' as const, label: 'Kemahasiswaan', email: 'kemahasiswaan@gmail.com' },
+  { id: 'dosen-wali' as const, label: 'Dosen Wali', email: 'dosenwali@gmail.com' },
+  { id: 'pengelola-beasiswa' as const, label: 'Pengelola Beasiswa', email: 'pengelola@gmail.com' },
+]
+
 export function LoginPage({ onLogin }: {
   onLogin: (id: EvaluatorId) => void
 }) {
@@ -25,6 +31,12 @@ export function LoginPage({ onLogin }: {
   const [busy, setBusy] = useState(false)
   const [error, setError] = useState('')
   const [recoveryOpen, setRecoveryOpen] = useState(false)
+
+  function fillAccount(accountEmail: string) {
+    setEmail(accountEmail)
+    setPassword('gdss2026')
+    setError('')
+  }
 
   async function login(event: FormEvent<HTMLFormElement>) {
     event.preventDefault()
@@ -108,6 +120,29 @@ export function LoginPage({ onLogin }: {
               {busy ? 'Memeriksa...' : 'Masuk'} <ArrowRight size={17} aria-hidden="true" />
             </Button>
           </form>
+          <div className="mt-6 border-t border-slate-200 pt-5">
+            <p className="text-xs font-semibold text-slate-600">Isi cepat akun penilai</p>
+            <div className="mt-2.5 grid gap-2 sm:grid-cols-3">
+              {quickAccounts.map(({ id, label, email: accountEmail }) => {
+                const selected = email === accountEmail
+                return (
+                  <Button
+                    key={id}
+                    variant="secondary"
+                    disabled={busy}
+                    aria-pressed={selected}
+                    onClick={() => fillAccount(accountEmail)}
+                    className={
+                      'px-3 py-2 text-xs font-semibold text-navy-950 hover:border-teal-700 hover:bg-teal-50 ' +
+                      (selected ? 'border-teal-700 bg-teal-50' : 'border-slate-300')
+                    }
+                  >
+                    {label}
+                  </Button>
+                )
+              })}
+            </div>
+          </div>
         </section>
       </div>
 
